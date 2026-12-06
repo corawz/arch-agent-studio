@@ -2,6 +2,10 @@
 
 **An open-source, harness-agnostic architectural modeling toolkit for AI agents.**
 
+> If this helps you, a Star would mean a lot to the author ⭐
+>
+> 如果对你有帮助，欢迎点个 Star 鼓励作者～⭐
+
 An agent describes a building through a small set of structured tools. A deterministic geometry
 checker tells it exactly what is wrong. A read-only 3D viewer shows the result — bad rooms in red,
 repaired rooms back to neutral — on a phone or a desktop, live or as a static replay.
@@ -186,13 +190,22 @@ so its defaults are conservative.
 
 ## AI collaboration disclosure
 
-This project is built by its author together with AI coding partners. The author sets the product
-positioning, the architectural constraints, the security boundaries and the acceptance bar, and
-reviews and accepts each milestone. AI coding partners contributed design drafts, the code, the
-tests and the replay recordings, and reviewed one another's work. The recordings in the replay
+This project is designed and developed by its author with AI-assisted engineering. The author
+defined the core architecture, the cross-harness integration strategy, the product requirements,
+the security boundaries and the acceptance bar, and reviewed and accepted each milestone. AI coding
+assistants helped write the code, the tests and the replay recordings, and reviewed one another's
+work. The recordings in the replay
 site were produced by a model calling the tools; none of their steps were written or edited by
 hand.
 
+## Acknowledgments
+
+Arch Agent Studio was conceived, designed, and developed by Cora with AI-assisted engineering.
+Its core architecture, cross-harness integration strategy, product requirements, and mobile-first
+remote experience were defined by Cora.
+
+Development was assisted by **Claude Fable 5.2** (Anthropic) and **Gemini 4 Neon** (Google).
+
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Yanjun Zhou.
+[MIT](LICENSE) — Copyright (c) 2026 Cora.
