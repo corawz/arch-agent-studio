@@ -1,0 +1,45 @@
+{
+  "note": "Real recordings: each file is one Claude Code session (model: Fable 5.2) calling this repository's MCP server from a single prompt. Steps are stored as exported by the session; only the meta block was added. See docs/m3-verification.md.",
+  "replays": [
+    {
+      "id": "sydney-corner-cafe",
+      "title": "Sydney corner café & bookshop",
+      "description": "Three storeys on an 18 × 14 m corner site, then a follow-up revision: widen the 2F reading room by at least 2 m and adjust the bookshop next to it.",
+      "file": "sydney-corner-cafe.json",
+      "fixture": false,
+      "recordedBy": "Claude Code + Fable 5.2",
+      "prompt": "Design a 3-storey Sydney corner café and independent bookshop (18 × 14 m, 3.4 m floors); validate and fix; then widen the 2F reading room by at least 2 m, adjust the adjacent bookshop so nothing overlaps, and re-validate until clean.",
+      "recordedAt": "2026-12-06T03:40:49.349Z"
+    },
+    {
+      "id": "urban-courtyard-house",
+      "title": "Urban courtyard house",
+      "description": "A compact two-storey house on a tight 12 × 10 m footprint, with doors and exterior windows.",
+      "file": "urban-courtyard-house.json",
+      "fixture": false,
+      "recordedBy": "Claude Code + Fable 5.2",
+      "prompt": "Design a compact 2-storey urban courtyard house (12 × 10 m, 3.0 m floors) with living/dining of at least 24 m², kitchen, vestibule, utility and bathroom on 1F and three rooms plus a hallway on 2F; validate and repair until clean.",
+      "recordedAt": "2026-12-06T03:41:56.819Z"
+    },
+    {
+      "id": "arch-studio-gallery",
+      "title": "Architecture school studio & pin-up gallery",
+      "description": "Three storeys on 22 × 16 m, then a revision: delete the 2F storage room, expand the pin-up zone into it and add large south windows.",
+      "file": "arch-studio-gallery.json",
+      "fixture": false,
+      "recordedBy": "Claude Code + Fable 5.2",
+      "prompt": "Design a 3-storey architecture school studio and pin-up gallery (22 × 16 m, 3.6 m floors); after validating, delete the 2F storage room, expand the pin-up critique zone into that space, add large south-facing windows, and validate until all checks pass.",
+      "recordedAt": "2026-12-06T03:43:14.942Z"
+    },
+    {
+      "id": "community-library-hub",
+      "title": "Community library & maker hub",
+      "description": "Two storeys on 20 × 14 m: reading hall, children's corner, lobby and café kiosk below; maker lab, 3D-print room, meeting room and study lounge above.",
+      "file": "community-library-hub.json",
+      "fixture": false,
+      "recordedBy": "Claude Code + Fable 5.2",
+      "prompt": "Design a 2-storey community library and maker hub (20 × 14 m, 3.5 m floors) with doors and exterior windows; validate, fix any opening or room geometry errors, then do a final layout polish and validate cleanly.",
+      "recordedAt": "2026-12-06T03:44:26.316Z"
+    }
+  ]
+}
