@@ -1,0 +1,21 @@
+{
+  "note": "Development fixtures only: hand-written tool calls, not recordings of a model. Used by the tests only; the replay site ships real recordings.",
+  "replays": [
+    {
+      "id": "office-block",
+      "title": "Three-storey office block",
+      "description": "Build, hit an overlap and an out-of-bounds error, repair with modify_room, then several more rounds of layout changes.",
+      "file": "office-block.json",
+      "fixture": true,
+      "label": "Dev Fixture — 非真实模型实验"
+    },
+    {
+      "id": "community-hub",
+      "title": "Community hub with atrium",
+      "description": "Two floors around an atrium, with doors and windows. Openings that run past their wall are reported and repaired. Try the exploded view.",
+      "file": "community-hub.json",
+      "fixture": true,
+      "label": "Dev Fixture — 非真实模型实验"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@arch-agent-studio/core",
+  "version": "0.1.0",
+  "description": "Pure-TS building parameter model, restricted modeling operations, deterministic geometry validator, session trace and JSON/glTF export.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src"],
+  "scripts": { "build": "tsc -b" },
+  "dependencies": { "zod": "^3.24.1" }
+}

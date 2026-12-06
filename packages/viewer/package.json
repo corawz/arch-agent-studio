@@ -1,0 +1,29 @@
+{
+  "name": "@arch-agent-studio/viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Responsive 3D white-model viewer for arch-agent-studio: Live mode (served read-only by the MCP server's preview) and Static Replay mode (plain static site).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build --mode live",
+    "build:replay": "tsc --noEmit -p . && vite build --mode replay",
+    "fixtures": "bun scripts/make-fixtures.ts"
+  },
+  "dependencies": {
+    "@arch-agent-studio/core": "0.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.1.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/three": "^0.170.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "happy-dom": "^15.11.7",
+    "vite": "^5.4.11"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "arch-agent-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Harness-agnostic architectural modeling toolkit for AI agents: MCP tools + deterministic geometry validator + live 3D preview.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/core packages/mcp-server",
+    "typecheck": "tsc -b packages/core packages/mcp-server",
+    "test": "vitest run",
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
+    "pretest": "tsc -b packages/core packages/mcp-server",
+    "build:viewer": "cd packages/viewer && tsc --noEmit -p . && vite build --mode live",
+    "build:replay": "cd packages/viewer && tsc --noEmit -p . && vite build --mode replay",
+    "build:all": "tsc -b packages/core packages/mcp-server && cd packages/viewer && tsc --noEmit -p . && vite build --mode live && vite build --mode replay"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.170.0",
+    "@types/ws": "^8.5.13",
+    "three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}

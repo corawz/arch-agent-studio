@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+arch-exports/
+.env
+.env.*
+*.log
+packages/*/dist-replay/

@@ -1,0 +1,6 @@
+# Template — not yet live-verified.
+# Merge into ~/.codex/config.toml (Codex CLI).
+
+[mcp_servers.arch-agent-studio]
+command = "bun"
+args = ["/path/to/arch-agent-studio/packages/mcp-server/dist/cli.js"]

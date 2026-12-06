@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "arch-agent-studio": {
+      "type": "local",
+      "command": ["bun", "/path/to/arch-agent-studio/packages/mcp-server/dist/cli.js"],
+      "enabled": true
+    }
+  }
+}
