@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ValidationIssue } from "@arch-agent-studio/core";
+import { I18nProvider, useI18n } from "../i18n/context.js";
+import { LOCALES, localizeReplayError } from "../i18n/messages.js";
 import { buildSceneModel, focusForIssue, type FloorFilter } from "../model/sceneModel.js";
 import { frameAt } from "../model/steps.js";
 import type { LiveDeps } from "../model/liveClient.js";
 import { Viewport, type ViewFactory, type ViewHandle } from "../components/Viewport.js";
 import { ConnectionBadge, FloorControls, IssueList, ReplayBar, RoomDetails, StepList, TokenDialog, ValidationBadge } from "../components/panels.js";
+import type { RenderStyle } from "../three/SceneView.js";
 import { useLive, useReplay, type ReplayLoader } from "./sources.js";
 
 export type Mode = "live" | "replay";
@@ -19,7 +22,27 @@ export interface AppProps {
   createView?: ViewFactory;
 }
 
-export function App({ mode, liveDeps, replayLoader, createView }: AppProps) {
+function LanguageSwitcher() {
+  const { locale, setLocale, t } = useI18n();
+  return (
+    <div className="lang-switch" role="group" aria-label={t.languageSwitcher} data-testid="lang-switch">
+      {LOCALES.map((loc) => (
+        <button
+          key={loc}
+          type="button"
+          aria-pressed={locale === loc}
+          title={t.langName[loc]}
+          onClick={() => setLocale(loc)}
+        >
+          {t.langShort[loc]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
+  const { locale, t } = useI18n();
   const live = useLive(mode === "live" ? liveDeps ?? null : null);
   const replay = useReplay(mode === "replay" ? replayLoader ?? null : null);
 
@@ -38,6 +61,7 @@ export function App({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const [activeIssue, setActiveIssue] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("issues");
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [styleMode, setStyleMode] = useState<RenderStyle>("studio");
   const view = useRef<ViewHandle>(null);
 
   // A filter pointing at a floor that no longer exists falls back to "all".
@@ -74,13 +98,25 @@ export function App({ mode, liveDeps, replayLoader, createView }: AppProps) {
   }, [mode, replay, liveSteps.length]);
 
   const roomIssues = selected ? frame.validation.issues.filter((i) => i.roomIds.includes(selected.roomId) && (i.floorLevel === null || i.floorLevel === selected.floorLevel)) : [];
-  const title = frame.scene?.name ?? (mode === "replay" ? replay.meta?.title ?? "Replay" : "Arch Agent Studio");
+  const localizedCase = replay.currentId ? t.replayTitle(replay.currentId, "") : "";
+  const title = locale !== "en" && mode === "replay" && localizedCase
+    ? localizedCase
+    : frame.scene?.name ?? (mode === "replay" ? replay.meta?.title ?? t.replayPickerLabel : t.appTitle);
+
   const emptyHint = mode === "replay"
-    ? (replay.error ?? (replay.loading ? "Loading replay…" : "This step has no building yet."))
-    : live.state.status === "live" ? "Waiting for the agent to call create_building…"
-    : live.state.status === "need-token" ? "Enter the access token to see the model."
-    : "Connecting to the preview server…";
-  const openTab = (t: Tab) => { if (sheetOpen && tab === t) setSheetOpen(false); else { setTab(t); setSheetOpen(true); } };
+    ? (localizeReplayError(replay.error, t) ?? (replay.loading ? t.loadingReplay : t.emptyStepNoBuilding))
+    : live.state.status === "live" ? t.waitingCreateBuilding
+    : live.state.status === "need-token" ? t.enterTokenToSeeModel
+    : t.connectingPreviewServer;
+
+  const openTab = (nextTab: Tab) => { if (sheetOpen && tab === nextTab) setSheetOpen(false); else { setTab(nextTab); setSheetOpen(true); } };
+
+  const tabLabel: Record<Tab, string> = {
+    floors: t.tabFloors,
+    issues: t.tabIssues,
+    steps: t.tabSteps,
+    room: t.tabRoom,
+  };
 
   return (
     <div className="app" data-mode={mode} data-sheet={sheetOpen ? "open" : "closed"}>
@@ -90,32 +126,48 @@ export function App({ mode, liveDeps, replayLoader, createView }: AppProps) {
           <ConnectionBadge mode={mode} status={live.state.status} />
           <ValidationBadge hasModel={!!frame.scene} validation={frame.validation} />
         </div>
-        <button type="button" className="reset" onClick={() => view.current?.resetCamera()} aria-label="Reset camera" title="Reset camera">⟲<span>Reset view</span></button>
+        <div className="topbar-actions">
+          <LanguageSwitcher />
+          <button type="button" className="reset" onClick={() => view.current?.resetCamera()} aria-label={t.resetCamera} title={t.resetCamera}>
+            ⟲<span>{t.resetView}</span>
+          </button>
+        </div>
       </header>
 
       {mode === "live" && (live.state.status === "reconnecting" || live.state.status === "disconnected") && (
         <div className="notice" role="status" data-testid="offline-notice">
-          {live.state.status === "reconnecting" ? "Connection lost — reconnecting…" : "Disconnected from the preview server — still retrying."}
-          {" "}Showing the last model received.
-          <button type="button" className="link" onClick={live.retryNow}>Retry now</button>
+          {live.state.status === "reconnecting" ? t.offlineReconnecting : t.offlineDisconnected}
+          {" "}{t.offlineShowingLast}
+          <button type="button" className="link" onClick={live.retryNow}>{t.retryNow}</button>
         </div>
       )}
 
       <main className="stage">
-        <Viewport ref={view} model={model} selectedKey={selectedKey} onPick={pick} emptyHint={emptyHint} {...(createView ? { createView } : {})} />
+        <Viewport
+          ref={view}
+          model={model}
+          selectedKey={selectedKey}
+          styleMode={styleMode}
+          onStyleMode={setStyleMode}
+          onPick={pick}
+          emptyHint={emptyHint}
+          {...(createView ? { createView } : {})}
+        />
       </main>
 
-      <aside className="panel" data-tab={tab} aria-label="Model details">
+      <aside className="panel" data-tab={tab} aria-label={t.modelDetailsAria}>
         {mode === "replay" && <ReplayBar replay={replay} step={frame.step} />}
-        <nav className="tabs" aria-label="Sections">
-          {(["floors", "issues", "steps", "room"] as const).map((t) => (
-            <button type="button" key={t} aria-pressed={sheetOpen && tab === t} onClick={() => openTab(t)}>
-              {t === "floors" ? "Floors" : t === "issues" ? "Issues" : t === "steps" ? "Steps" : "Room"}
-              {t === "issues" && frame.validation.errorCount > 0 && <span className="tab-flag">{frame.validation.errorCount}</span>}
-              {t === "steps" && steps.length > 0 && <span className="tab-count">{steps.length}</span>}
+        <nav className="tabs" aria-label={t.sectionsAria}>
+          {(["floors", "issues", "steps", "room"] as const).map((nextTab) => (
+            <button type="button" key={nextTab} aria-pressed={sheetOpen && tab === nextTab} onClick={() => openTab(nextTab)}>
+              {tabLabel[nextTab]}
+              {nextTab === "issues" && frame.validation.errorCount > 0 && <span className="tab-flag">{frame.validation.errorCount}</span>}
+              {nextTab === "steps" && steps.length > 0 && <span className="tab-count">{steps.length}</span>}
             </button>
           ))}
-          <button type="button" className="sheet-toggle" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen} aria-label={sheetOpen ? "Collapse panel" : "Expand panel"}>{sheetOpen ? "▾" : "▴"}</button>
+          <button type="button" className="sheet-toggle" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen} aria-label={sheetOpen ? t.collapsePanel : t.expandPanel}>
+            {sheetOpen ? "▾" : "▴"}
+          </button>
         </nav>
         <div className="panel-body">
           <FloorControls floors={model?.floors ?? []} floorFilter={filter} explode={explode} onFilter={setFloorFilter} onExplode={setExplode} />
@@ -128,5 +180,13 @@ export function App({ mode, liveDeps, replayLoader, createView }: AppProps) {
 
       {mode === "live" && live.state.status === "need-token" && <TokenDialog rejected={live.state.tokenRejected} onSubmit={live.setToken} />}
     </div>
+  );
+}
+
+export function App(props: AppProps) {
+  return (
+    <I18nProvider>
+      <AppInner {...props} />
+    </I18nProvider>
   );
 }

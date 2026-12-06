@@ -1,0 +1,643 @@
+import type { IssueCode, OpeningKind, RoomType, Wall } from "@arch-agent-studio/core";
+import type { LiveStatus } from "../model/liveClient.js";
+
+export type Locale = "en" | "zh-CN" | "zh-TW";
+export const LOCALES: readonly Locale[] = ["en", "zh-CN", "zh-TW"] as const;
+export const LANG_STORAGE_KEY = "arch-studio-lang";
+
+/** Normalize any BCP-47 language tag (or custom alias) to one of our 3 supported locales. */
+export function normalizeLocale(tag: string | null | undefined): Locale | null {
+  if (!tag) return null;
+  const norm = tag.trim().toLowerCase().replace(/_/g, "-");
+  if (!norm) return null;
+  if (norm === "zh-tw" || norm === "zh-hk" || norm === "zh-mo" || norm === "zh-hant") return "zh-TW";
+  if (norm.startsWith("zh-")) {
+    if (norm.includes("-hant") || norm.includes("-tw") || norm.includes("-hk") || norm.includes("-mo")) {
+      return "zh-TW";
+    }
+    return "zh-CN";
+  }
+  if (norm === "zh") return "zh-CN";
+  if (norm === "en" || norm.startsWith("en-")) return "en";
+  return null;
+}
+
+/** Parse optional `?lang=<tag>` or `#lang=<tag>` parameter cleanly without touching storage. */
+export function parseLangParam(search: string, hash: string): Locale | null {
+  const read = (raw: string) => {
+    const clean = raw.replace(/^[?#]/, "");
+    if (!clean) return null;
+    const params = new URLSearchParams(clean);
+    return normalizeLocale(params.get("lang"));
+  };
+  return read(search) ?? read(hash);
+}
+
+export interface DetectLocaleInput {
+  search?: string;
+  hash?: string;
+  stored?: string | null;
+  navigatorLanguages?: readonly string[];
+  navigatorLanguage?: string;
+}
+
+/**
+ * Resolve initial UI locale purely client-side:
+ *   1. URL `?lang=` / `#lang=`
+ *   2. User's explicit saved choice (only written on manual click)
+ *   3. Browser `navigator.languages` / `navigator.language`
+ *   4. Fallback `"en"`
+ */
+export function detectInitialLocale(input: DetectLocaleInput): Locale {
+  const fromUrl = parseLangParam(input.search ?? "", input.hash ?? "");
+  if (fromUrl) return fromUrl;
+
+  const fromStored = normalizeLocale(input.stored);
+  if (fromStored) return fromStored;
+
+  const langs = input.navigatorLanguages?.length
+    ? input.navigatorLanguages
+    : input.navigatorLanguage
+      ? [input.navigatorLanguage]
+      : [];
+  for (const tag of langs) {
+    const matched = normalizeLocale(tag);
+    if (matched) return matched;
+  }
+  return "en";
+}
+
+export function readStoredLocale(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(LANG_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredLocale(locale: Locale): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, locale);
+  } catch {
+    // Ignore storage quota or sandbox errors cleanly.
+  }
+}
+
+export interface Messages {
+  appTitle: string;
+  languageSwitcher: string;
+  langShort: Record<Locale, string>;
+  langName: Record<Locale, string>;
+
+  // Topbar & navigation
+  staticReplayDemo: string;
+  liveStatusLabel: Record<LiveStatus, string>;
+  noModelYetBadge: string;
+  validationErrorsBadge: (n: number) => string;
+  validationValidBadge: (warnings: number) => string;
+  resetCamera: string;
+  resetView: string;
+
+  // Offline / empty states
+  offlineReconnecting: string;
+  offlineDisconnected: string;
+  offlineShowingLast: string;
+  retryNow: string;
+  loadingReplay: string;
+  emptyStepNoBuilding: string;
+  waitingCreateBuilding: string;
+  enterTokenToSeeModel: string;
+  connectingPreviewServer: string;
+
+  // Tabs & panel shell
+  modelDetailsAria: string;
+  sectionsAria: string;
+  tabFloors: string;
+  tabIssues: string;
+  tabSteps: string;
+  tabRoom: string;
+  collapsePanel: string;
+  expandPanel: string;
+
+  // Floors section
+  floorsTitle: string;
+  floorFilterAria: string;
+  allFloors: string;
+  roomsTooltip: (count: number) => string;
+  floorErrorsAria: (count: number) => string;
+  explodedView: string;
+  explodedViewAria: string;
+  noFloorsYet: string;
+
+  // Validation section
+  validationTitle: string;
+  nothingToCheckYet: string;
+  allGeometryChecksPass: string;
+  severalFloors: string;
+  floorNumber: (level: number) => string;
+  geometryChecksDisclaimer: string;
+  issueCodeTag: (code: IssueCode) => string;
+
+  // Room details section
+  roomTitle: string;
+  tapRoomHint: string;
+  clear: string;
+  fieldId: string;
+  fieldType: string;
+  fieldFloor: string;
+  fieldSize: string;
+  fieldCorner: string;
+  fieldOpenings: string;
+  noneText: string;
+  floorLine: (name: string, level: number) => string;
+  cornerCoords: (x: number, y: number) => string;
+  roomType: (type: RoomType) => string;
+  openingItem: (kind: OpeningKind, wall: Wall) => string;
+
+  // Steps section
+  stepsTitle: string;
+  jumpToLatest: string;
+  noToolCallsYet: string;
+  refusedTag: string;
+
+  // Replay bar
+  replayPickerLabel: string;
+  chooseReplayAria: string;
+  previousStep: string;
+  play: string;
+  pause: string;
+  nextStep: string;
+  timelineAria: string;
+  stepOfValueText: (index1: number, total: number) => string;
+  noStepsText: string;
+  recordedWith: (by: string, date?: string) => string;
+  noModelStatus: string;
+  allChecksPassShort: string;
+  refusedPrefix: string;
+  errorCountShort: (n: number) => string;
+  replayTitle: (id: string, fallback: string) => string;
+
+  // Viewport & 3D styles
+  canvasAria: string;
+  noWebglNote: string;
+  gridScale: (cellMeters: number) => string;
+  styleGroupAria: string;
+  styleStudio: string;
+  styleBlocks: string;
+
+  // Token dialog
+  tokenTitle: string;
+  tokenPromptBeforeCode: string;
+  tokenPromptAfterCode: string;
+  tokenRejected: string;
+  accessTokenAria: string;
+  connectBtn: string;
+  tokenMemoryOnlyNote: string;
+
+  // Friendly replay loader errors
+  noReplaysBundled: string;
+  couldNotLoadReplayList: string;
+  couldNotLoadReplay: string;
+  invalidReplayFormat: string;
+}
+
+const REPLAY_TITLES: Record<Exclude<Locale, "en">, Record<string, string>> = {
+  "zh-CN": {
+    "sydney-corner-cafe": "悉尼街角咖啡馆与独立书店",
+    "urban-courtyard-house": "城市院落住宅",
+    "arch-studio-gallery": "建筑学院工作室与评图画廊",
+    "community-library-hub": "社区图书馆与创客中心",
+  },
+  "zh-TW": {
+    "sydney-corner-cafe": "雪梨街角咖啡館與獨立書店",
+    "urban-courtyard-house": "城市院落住宅",
+    "arch-studio-gallery": "建築學院工作室與評圖畫廊",
+    "community-library-hub": "社區圖書館與創客中心",
+  },
+};
+
+export function localizeReplayError(error: string | null, t: Messages): string | null {
+  if (!error) return null;
+  if (error === "No replays are bundled with this page.") return t.noReplaysBundled;
+  if (error === "Could not load the list of replays.") return t.couldNotLoadReplayList;
+  if (error === "Could not load this replay.") return t.couldNotLoadReplay;
+  if (/not an arch-agent-studio replay/i.test(error)) return t.invalidReplayFormat;
+  return error;
+}
+
+const LANG_SHORT: Record<Locale, string> = {
+  en: "EN",
+  "zh-CN": "简",
+  "zh-TW": "繁",
+};
+
+const LANG_NAME: Record<Locale, string> = {
+  en: "English",
+  "zh-CN": "简体中文",
+  "zh-TW": "繁體中文",
+};
+
+const EN: Messages = {
+  appTitle: "Arch Agent Studio",
+  languageSwitcher: "Language",
+  langShort: LANG_SHORT,
+  langName: LANG_NAME,
+
+  staticReplayDemo: "Static Replay Demo",
+  liveStatusLabel: {
+    connecting: "Connecting…",
+    live: "Live",
+    reconnecting: "Reconnecting…",
+    disconnected: "Disconnected",
+    "need-token": "Token needed",
+  },
+  noModelYetBadge: "No model yet",
+  validationErrorsBadge: (n) => `✕ ${n} ${n === 1 ? "error" : "errors"}`,
+  validationValidBadge: (w) => `✓ Valid${w ? ` · ${w} hint${w === 1 ? "" : "s"}` : ""}`,
+  resetCamera: "Reset camera",
+  resetView: "Reset view",
+
+  offlineReconnecting: "Connection lost — reconnecting…",
+  offlineDisconnected: "Disconnected from the preview server — still retrying.",
+  offlineShowingLast: "Showing the last model received.",
+  retryNow: "Retry now",
+  loadingReplay: "Loading replay…",
+  emptyStepNoBuilding: "This step has no building yet.",
+  waitingCreateBuilding: "Waiting for the agent to call create_building…",
+  enterTokenToSeeModel: "Enter the access token to see the model.",
+  connectingPreviewServer: "Connecting to the preview server…",
+
+  modelDetailsAria: "Model details",
+  sectionsAria: "Sections",
+  tabFloors: "Floors",
+  tabIssues: "Issues",
+  tabSteps: "Steps",
+  tabRoom: "Room",
+  collapsePanel: "Collapse panel",
+  expandPanel: "Expand panel",
+
+  floorsTitle: "Floors",
+  floorFilterAria: "Floor filter",
+  allFloors: "All floors",
+  roomsTooltip: (count) => `${count} rooms`,
+  floorErrorsAria: (count) => `${count} rooms with errors`,
+  explodedView: "Exploded view",
+  explodedViewAria: "Exploded view: how far the floors are pulled apart",
+  noFloorsYet: "No floors yet.",
+
+  validationTitle: "Validation",
+  nothingToCheckYet: "Nothing to check yet.",
+  allGeometryChecksPass: "✓ All geometry checks pass.",
+  severalFloors: "several floors",
+  floorNumber: (level) => `floor ${level}`,
+  geometryChecksDisclaimer: "Geometry checks only — not a building-code review.",
+  issueCodeTag: () => "",
+
+  roomTitle: "Room",
+  tapRoomHint: "Tap a room in the model to see its details.",
+  clear: "Clear",
+  fieldId: "Id",
+  fieldType: "Type",
+  fieldFloor: "Floor",
+  fieldSize: "Size",
+  fieldCorner: "Corner",
+  fieldOpenings: "Openings",
+  noneText: "none",
+  floorLine: (name, level) => `${name} (level ${level})`,
+  cornerCoords: (x, y) => `x ${x} m, y ${y} m (south-west)`,
+  roomType: (type) => type,
+  openingItem: (kind, wall) => `${kind} on ${wall}`,
+
+  stepsTitle: "Steps",
+  jumpToLatest: "Jump to latest and follow",
+  noToolCallsYet: "No tool calls yet.",
+  refusedTag: "refused",
+
+  replayPickerLabel: "Replay",
+  chooseReplayAria: "Choose a replay",
+  previousStep: "Previous step",
+  play: "Play",
+  pause: "Pause",
+  nextStep: "Next step",
+  timelineAria: "Timeline",
+  stepOfValueText: (i1, total) => `Step ${i1} of ${total}`,
+  noStepsText: "No steps.",
+  recordedWith: (by, date) => `Recorded with ${by}${date ? ` · ${date}` : ""}`,
+  noModelStatus: "no model yet",
+  allChecksPassShort: "all checks pass",
+  refusedPrefix: "refused",
+  errorCountShort: (n) => `${n} error${n === 1 ? "" : "s"}`,
+  replayTitle: (_id, fallback) => fallback,
+
+  canvasAria: "3D model of the building. Drag to rotate, pinch or scroll to zoom.",
+  noWebglNote: "The 3D view needs WebGL, which this browser did not provide. The floor, issue and step lists still work.",
+  gridScale: (cell) => `Grid: ${cell} m · N ↑ is +Y`,
+  styleGroupAria: "3D render style",
+  styleStudio: "Studio",
+  styleBlocks: "Blocks",
+
+  tokenTitle: "Access token required",
+  tokenPromptBeforeCode: "This preview is protected. Enter the access token set on the server (",
+  tokenPromptAfterCode: ").",
+  tokenRejected: "That token was not accepted.",
+  accessTokenAria: "Access token",
+  connectBtn: "Connect",
+  tokenMemoryOnlyNote: "Kept in this tab's memory only: not saved, not put in the address bar. Reloading the page asks again.",
+
+  noReplaysBundled: "No replays are bundled with this page.",
+  couldNotLoadReplayList: "Could not load the list of replays.",
+  couldNotLoadReplay: "Could not load this replay.",
+  invalidReplayFormat: "This file is not an arch-agent-studio replay.",
+};
+
+const ZH_CN_TYPES: Record<RoomType, string> = {
+  lobby: "大堂",
+  office: "办公空间",
+  meeting: "会议室",
+  corridor: "走廊",
+  atrium: "中庭",
+  studio: "工作室",
+  restroom: "卫生间",
+  utility: "设备间",
+  courtyard: "庭院",
+  other: "功能空间",
+};
+
+const ZH_TW_TYPES: Record<RoomType, string> = {
+  lobby: "大廳",
+  office: "辦公空間",
+  meeting: "會議室",
+  corridor: "走廊",
+  atrium: "中庭",
+  studio: "工作室",
+  restroom: "洗手間",
+  utility: "設備間",
+  courtyard: "庭院",
+  other: "功能空間",
+};
+
+const ZH_CN_WALLS: Record<Wall, string> = {
+  north: "北墙",
+  south: "南墙",
+  east: "东墙",
+  west: "西墙",
+};
+
+const ZH_TW_WALLS: Record<Wall, string> = {
+  north: "北牆",
+  south: "南牆",
+  east: "東牆",
+  west: "西牆",
+};
+
+const ZH_CN_CODES: Record<IssueCode, string> = {
+  OUT_OF_BOUNDS: "超出用地",
+  ROOM_OVERLAP: "房间重叠",
+  MIN_DIMENSION: "尺寸过小",
+  DUPLICATE_ID: "编号重复",
+  OPENING_OUT_OF_WALL: "门窗越墙",
+  DISCONNECTED_FLOOR_HINT: "独立区域提示",
+};
+
+const ZH_TW_CODES: Record<IssueCode, string> = {
+  OUT_OF_BOUNDS: "超出基地",
+  ROOM_OVERLAP: "房間重疊",
+  MIN_DIMENSION: "尺寸過小",
+  DUPLICATE_ID: "編號重複",
+  OPENING_OUT_OF_WALL: "門窗越牆",
+  DISCONNECTED_FLOOR_HINT: "獨立區域提示",
+};
+
+const ZH_CN: Messages = {
+  appTitle: "Arch Agent Studio · 建筑沙盘",
+  languageSwitcher: "界面语言",
+  langShort: LANG_SHORT,
+  langName: LANG_NAME,
+
+  staticReplayDemo: "静态回放演示",
+  liveStatusLabel: {
+    connecting: "连接中…",
+    live: "实时预览",
+    reconnecting: "重连中…",
+    disconnected: "已断开",
+    "need-token": "需要口令",
+  },
+  noModelYetBadge: "暂无模型",
+  validationErrorsBadge: (n) => `✕ ${n} 处错误`,
+  validationValidBadge: (w) => `✓ 校验通过${w ? ` · ${w} 条提示` : ""}`,
+  resetCamera: "重置视角",
+  resetView: "重置视角",
+
+  offlineReconnecting: "连接已断开 — 正在重连…",
+  offlineDisconnected: "与预览服务断开连接 — 仍在重试中。",
+  offlineShowingLast: "当前展示最后一次收到的模型。",
+  retryNow: "立即重试",
+  loadingReplay: "加载回放中…",
+  emptyStepNoBuilding: "这一步还没有建立建筑模型。",
+  waitingCreateBuilding: "等待 Agent 调用 create_building…",
+  enterTokenToSeeModel: "请输入访问口令以查看模型。",
+  connectingPreviewServer: "正在连接预览服务器…",
+
+  modelDetailsAria: "模型详情",
+  sectionsAria: "详情分组",
+  tabFloors: "楼层",
+  tabIssues: "校验",
+  tabSteps: "步骤",
+  tabRoom: "房间",
+  collapsePanel: "收起面板",
+  expandPanel: "展开面板",
+
+  floorsTitle: "楼层",
+  floorFilterAria: "楼层筛选",
+  allFloors: "全部楼层",
+  roomsTooltip: (count) => `${count} 个房间`,
+  floorErrorsAria: (count) => `${count} 个出错房间`,
+  explodedView: "分层展开",
+  explodedViewAria: "分层展开：拉开各楼层之间的垂直距离",
+  noFloorsYet: "暂无楼层。",
+
+  validationTitle: "几何校验",
+  nothingToCheckYet: "暂无可校验模型。",
+  allGeometryChecksPass: "✓ 全部几何校验均已通过。",
+  severalFloors: "跨楼层",
+  floorNumber: (level) => `第 ${level} 层`,
+  geometryChecksDisclaimer: "仅限确定性几何检查，不替代真实建筑规范审查。",
+  issueCodeTag: (code) => ` · ${ZH_CN_CODES[code]}`,
+
+  roomTitle: "房间",
+  tapRoomHint: "点击 3D 模型中的房间可查看详细信息。",
+  clear: "清除",
+  fieldId: "编号",
+  fieldType: "类型",
+  fieldFloor: "楼层",
+  fieldSize: "尺寸",
+  fieldCorner: "角点",
+  fieldOpenings: "门窗",
+  noneText: "无",
+  floorLine: (name, level) => `${name}（第 ${level} 层）`,
+  cornerCoords: (x, y) => `x ${x} m, y ${y} m（西南角）`,
+  roomType: (type) => ZH_CN_TYPES[type],
+  openingItem: (kind, wall) => `${ZH_CN_WALLS[wall]}${kind === "door" ? "的门" : "的窗"}`,
+
+  stepsTitle: "步骤",
+  jumpToLatest: "跳至最新并持续跟随",
+  noToolCallsYet: "暂无工具调用记录。",
+  refusedTag: "已拒绝",
+
+  replayPickerLabel: "回放案例",
+  chooseReplayAria: "选择回放案例",
+  previousStep: "上一步",
+  play: "播放",
+  pause: "暂停",
+  nextStep: "下一步",
+  timelineAria: "时间轴",
+  stepOfValueText: (i1, total) => `第 ${i1} 步 / 共 ${total} 步`,
+  noStepsText: "暂无步骤。",
+  recordedWith: (by, date) => `真实录制：${by}${date ? ` · ${date}` : ""}`,
+  noModelStatus: "暂无模型",
+  allChecksPassShort: "校验全通过",
+  refusedPrefix: "已拒绝",
+  errorCountShort: (n) => `${n} 处错误`,
+  replayTitle: (id, fallback) => REPLAY_TITLES["zh-CN"][id] ?? fallback,
+
+  canvasAria: "建筑三维沙盘模型。单指或鼠标拖动旋转，双指捏合或滚轮缩放。",
+  noWebglNote: "当前浏览器未提供 WebGL，无法显示三维视图；下方的楼层、校验与步骤列表仍可正常查看。",
+  gridScale: (cell) => `网格：${cell} m · 北 ↑ 为 +Y`,
+  styleGroupAria: "三维渲染风格",
+  styleStudio: "精模",
+  styleBlocks: "色块",
+
+  tokenTitle: "需要访问口令",
+  tokenPromptBeforeCode: "当前预览已启用口令保护，请输入服务端配置的访问口令（",
+  tokenPromptAfterCode: "）。",
+  tokenRejected: "该口令未被接受，请重新输入。",
+  accessTokenAria: "访问口令",
+  connectBtn: "连接",
+  tokenMemoryOnlyNote: "仅保存在当前标签页内存中：不会落盘保存，也不会写入地址栏；刷新页面需重新输入。",
+
+  noReplaysBundled: "当前页面未打包任何回放轨迹。",
+  couldNotLoadReplayList: "无法加载回放列表。",
+  couldNotLoadReplay: "无法加载该条回放记录。",
+  invalidReplayFormat: "该文件不是有效的 Arch Agent Studio 回放记录。",
+};
+
+const ZH_TW: Messages = {
+  appTitle: "Arch Agent Studio · 建築沙盤",
+  languageSwitcher: "介面語言",
+  langShort: LANG_SHORT,
+  langName: LANG_NAME,
+
+  staticReplayDemo: "靜態回放示範",
+  liveStatusLabel: {
+    connecting: "連線中…",
+    live: "即時預覽",
+    reconnecting: "重新連線中…",
+    disconnected: "已斷線",
+    "need-token": "需要權杖",
+  },
+  noModelYetBadge: "尚無模型",
+  validationErrorsBadge: (n) => `✕ ${n} 項錯誤`,
+  validationValidBadge: (w) => `✓ 校驗通過${w ? ` · ${w} 項提示` : ""}`,
+  resetCamera: "重設視角",
+  resetView: "重設視角",
+
+  offlineReconnecting: "連線中斷 — 正在嘗試重新連線…",
+  offlineDisconnected: "已與預覽伺服器中斷連線 — 仍在重試中。",
+  offlineShowingLast: "目前顯示最後一次收到的模型。",
+  retryNow: "立即重試",
+  loadingReplay: "載入回放中…",
+  emptyStepNoBuilding: "此步驟尚未建立建築模型。",
+  waitingCreateBuilding: "等待 Agent 呼叫 create_building…",
+  enterTokenToSeeModel: "請輸入存取權杖以檢視模型。",
+  connectingPreviewServer: "正在連線至預覽伺服器…",
+
+  modelDetailsAria: "模型詳情",
+  sectionsAria: "詳情分頁",
+  tabFloors: "樓層",
+  tabIssues: "校驗",
+  tabSteps: "步驟",
+  tabRoom: "房間",
+  collapsePanel: "收合面板",
+  expandPanel: "展開面板",
+
+  floorsTitle: "樓層",
+  floorFilterAria: "樓層篩選",
+  allFloors: "全部樓層",
+  roomsTooltip: (count) => `${count} 間房間`,
+  floorErrorsAria: (count) => `${count} 間含錯誤房間`,
+  explodedView: "分層展開",
+  explodedViewAria: "分層展開：拉開各樓層之間的垂直距離",
+  noFloorsYet: "尚無樓層。",
+
+  validationTitle: "幾何校驗",
+  nothingToCheckYet: "尚無可校驗的模型。",
+  allGeometryChecksPass: "✓ 全部幾何校驗均已通過。",
+  severalFloors: "跨樓層",
+  floorNumber: (level) => `第 ${level} 層`,
+  geometryChecksDisclaimer: "僅供確定性幾何檢查，不替代正式建築法規審查。",
+  issueCodeTag: (code) => ` · ${ZH_TW_CODES[code]}`,
+
+  roomTitle: "房間",
+  tapRoomHint: "點選 3D 模型中的房間即可檢視詳細資訊。",
+  clear: "清除",
+  fieldId: "編號",
+  fieldType: "類型",
+  fieldFloor: "樓層",
+  fieldSize: "尺寸",
+  fieldCorner: "角點",
+  fieldOpenings: "門窗",
+  noneText: "無",
+  floorLine: (name, level) => `${name}（第 ${level} 層）`,
+  cornerCoords: (x, y) => `x ${x} m, y ${y} m（西南角）`,
+  roomType: (type) => ZH_TW_TYPES[type],
+  openingItem: (kind, wall) => `${ZH_TW_WALLS[wall]}${kind === "door" ? "的門" : "的窗"}`,
+
+  stepsTitle: "步驟",
+  jumpToLatest: "跳至最新並持續跟隨",
+  noToolCallsYet: "尚無工具呼叫紀錄。",
+  refusedTag: "已拒絕",
+
+  replayPickerLabel: "回放案例",
+  chooseReplayAria: "選擇回放案例",
+  previousStep: "上一步",
+  play: "播放",
+  pause: "暫停",
+  nextStep: "下一步",
+  timelineAria: "時間軸",
+  stepOfValueText: (i1, total) => `第 ${i1} 步／共 ${total} 步`,
+  noStepsText: "尚無步驟。",
+  recordedWith: (by, date) => `真實錄製：${by}${date ? ` · ${date}` : ""}`,
+  noModelStatus: "尚無模型",
+  allChecksPassShort: "校驗全通過",
+  refusedPrefix: "已拒絕",
+  errorCountShort: (n) => `${n} 項錯誤`,
+  replayTitle: (id, fallback) => REPLAY_TITLES["zh-TW"][id] ?? fallback,
+
+  canvasAria: "建築三維沙盤模型。單指或滑鼠拖曳旋轉，雙指捏合或滾輪縮放。",
+  noWebglNote: "此瀏覽器未提供 WebGL，無法顯示三維視圖；下方的樓層、校驗與步驟清單仍可正常使用。",
+  gridScale: (cell) => `網格：${cell} m · 北 ↑ 為 +Y`,
+  styleGroupAria: "三維渲染風格",
+  styleStudio: "精模",
+  styleBlocks: "色塊",
+
+  tokenTitle: "需要存取權杖",
+  tokenPromptBeforeCode: "此預覽已受權杖保護，請輸入伺服器端設定的存取權杖（",
+  tokenPromptAfterCode: "）。",
+  tokenRejected: "該權杖未被接受，請再試一次。",
+  accessTokenAria: "存取權杖",
+  connectBtn: "連線",
+  tokenMemoryOnlyNote: "僅暫存於此分頁記憶體中：不會寫入儲存空間或網址列；重新整理需再次輸入。",
+
+  noReplaysBundled: "此頁面尚未包含任何回放軌跡。",
+  couldNotLoadReplayList: "無法載入回放清單。",
+  couldNotLoadReplay: "無法載入此筆回放紀錄。",
+  invalidReplayFormat: "此檔案不是有效的 Arch Agent Studio 回放紀錄。",
+};
+
+export const MESSAGES: Record<Locale, Messages> = {
+  en: EN,
+  "zh-CN": ZH_CN,
+  "zh-TW": ZH_TW,
+};

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ValidationIssue, ValidationReport } from "@arch-agent-studio/core";
+import { useI18n } from "../i18n/context.js";
+import { localizeReplayError } from "../i18n/messages.js";
 import { describeSize, type FloorFilter, type FloorSlab, type RoomBox } from "../model/sceneModel.js";
 import type { TraceStep } from "../model/steps.js";
 import type { LiveStatus } from "../model/liveClient.js";
@@ -7,88 +9,93 @@ import type { ReplaySource } from "../app/sources.js";
 
 export const FIXTURE_LABEL = "Dev Fixture — 非真实模型实验";
 
-const LIVE_LABEL: Record<LiveStatus, string> = {
-  connecting: "Connecting…", live: "Live", reconnecting: "Reconnecting…", disconnected: "Disconnected", "need-token": "Token needed",
-};
-
 export function ConnectionBadge({ mode, status }: { mode: "live" | "replay"; status: LiveStatus }) {
-  if (mode === "replay") return <span className="badge badge-replay" data-testid="mode-badge">Static Replay Demo</span>;
-  return <span className={`badge badge-${status}`} data-testid="mode-badge" role="status"><i className="dot" aria-hidden="true" />{LIVE_LABEL[status]}</span>;
+  const { t } = useI18n();
+  if (mode === "replay") return <span className="badge badge-replay" data-testid="mode-badge">{t.staticReplayDemo}</span>;
+  return <span className={`badge badge-${status}`} data-testid="mode-badge" role="status"><i className="dot" aria-hidden="true" />{t.liveStatusLabel[status]}</span>;
 }
 
 export function ValidationBadge({ hasModel, validation }: { hasModel: boolean; validation: ValidationReport }) {
-  if (!hasModel) return <span className="badge badge-idle" data-testid="validation-badge">No model yet</span>;
+  const { t } = useI18n();
+  if (!hasModel) return <span className="badge badge-idle" data-testid="validation-badge">{t.noModelYetBadge}</span>;
   if (validation.errorCount > 0) {
-    return <span className="badge badge-error" data-testid="validation-badge" role="status">✕ {validation.errorCount} {validation.errorCount === 1 ? "error" : "errors"}</span>;
+    return <span className="badge badge-error" data-testid="validation-badge" role="status">{t.validationErrorsBadge(validation.errorCount)}</span>;
   }
-  return <span className="badge badge-ok" data-testid="validation-badge" role="status">✓ Valid{validation.warningCount ? ` · ${validation.warningCount} hint${validation.warningCount === 1 ? "" : "s"}` : ""}</span>;
+  return <span className="badge badge-ok" data-testid="validation-badge" role="status">{t.validationValidBadge(validation.warningCount)}</span>;
 }
 
 export function FloorControls(p: { floors: FloorSlab[]; floorFilter: FloorFilter; explode: number; onFilter(f: FloorFilter): void; onExplode(v: number): void }) {
+  const { t } = useI18n();
   const ordered = [...p.floors].sort((a, b) => b.level - a.level); // top floor first, like a section drawing
   return (
-    <section className="sec sec-floors" aria-label="Floors">
-      <h2>Floors</h2>
-      <div className="chips" role="group" aria-label="Floor filter">
-        <button type="button" className="chip" aria-pressed={p.floorFilter === "all"} onClick={() => p.onFilter("all")}>All floors</button>
+    <section className="sec sec-floors" aria-label={t.floorsTitle}>
+      <h2>{t.floorsTitle}</h2>
+      <div className="chips" role="group" aria-label={t.floorFilterAria}>
+        <button type="button" className="chip" aria-pressed={p.floorFilter === "all"} onClick={() => p.onFilter("all")}>{t.allFloors}</button>
         {ordered.map((f) => (
-          <button type="button" key={f.level} className="chip" aria-pressed={p.floorFilter === f.level} onClick={() => p.onFilter(f.level)} title={`${f.roomCount} rooms`}>
-            {f.name}{f.errorCount > 0 && <span className="chip-flag" aria-label={`${f.errorCount} rooms with errors`}>{f.errorCount}</span>}
+          <button type="button" key={f.level} className="chip" aria-pressed={p.floorFilter === f.level} onClick={() => p.onFilter(f.level)} title={t.roomsTooltip(f.roomCount)}>
+            {f.name}{f.errorCount > 0 && <span className="chip-flag" aria-label={t.floorErrorsAria(f.errorCount)}>{f.errorCount}</span>}
           </button>
         ))}
       </div>
       <label className="slider">
-        <span>Exploded view</span>
+        <span>{t.explodedView}</span>
         <input type="range" min={0} max={1} step={0.05} value={p.explode} disabled={p.floors.length < 2 || p.floorFilter !== "all"}
-          onChange={(e) => p.onExplode(Number(e.target.value))} aria-label="Exploded view: how far the floors are pulled apart" />
+          onChange={(e) => p.onExplode(Number(e.target.value))} aria-label={t.explodedViewAria} />
       </label>
-      {p.floors.length === 0 && <p className="muted">No floors yet.</p>}
+      {p.floors.length === 0 && <p className="muted">{t.noFloorsYet}</p>}
     </section>
   );
 }
 
 export function IssueList(p: { validation: ValidationReport; hasModel: boolean; activeIndex: number | null; onSelect(issue: ValidationIssue, index: number): void }) {
+  const { t } = useI18n();
   const { issues } = p.validation;
   return (
-    <section className="sec sec-issues" aria-label="Validation">
-      <h2>Validation</h2>
-      {!p.hasModel ? <p className="muted">Nothing to check yet.</p>
-        : issues.length === 0 ? <p className="pass" data-testid="all-clear">✓ All geometry checks pass.</p>
+    <section className="sec sec-issues" aria-label={t.validationTitle}>
+      <h2>{t.validationTitle}</h2>
+      {!p.hasModel ? <p className="muted">{t.nothingToCheckYet}</p>
+        : issues.length === 0 ? <p className="pass" data-testid="all-clear">{t.allGeometryChecksPass}</p>
         : (
           <ul className="issues">
-            {issues.map((issue, i) => (
-              <li key={i}>
-                <button type="button" className={`issue issue-${issue.severity}`} aria-current={p.activeIndex === i} onClick={() => p.onSelect(issue, i)}>
-                  <span className="issue-head">
-                    <span className="issue-code">{issue.code}</span>
-                    <span className="issue-where">{issue.floorLevel === null ? "several floors" : `floor ${issue.floorLevel}`} · {issue.roomIds.join(", ") || "—"}</span>
-                  </span>
-                  <span className="issue-msg">{issue.message}</span>
-                  <span className="issue-fix">{issue.suggestion}</span>
-                </button>
-              </li>
-            ))}
+            {issues.map((issue, i) => {
+              const codeTag = t.issueCodeTag(issue.code);
+              return (
+                <li key={i}>
+                  <button type="button" className={`issue issue-${issue.severity}`} aria-current={p.activeIndex === i} onClick={() => p.onSelect(issue, i)}>
+                    <span className="issue-head">
+                      <span className="issue-code">{issue.code}</span>
+                      {codeTag && <span className="issue-code-tag">{codeTag}</span>}
+                      <span className="issue-where">{issue.floorLevel === null ? t.severalFloors : t.floorNumber(issue.floorLevel)} · {issue.roomIds.join(", ") || "—"}</span>
+                    </span>
+                    <span className="issue-msg">{issue.message}</span>
+                    <span className="issue-fix">{issue.suggestion}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
-      <p className="muted small">Geometry checks only — not a building-code review.</p>
+      <p className="muted small">{t.geometryChecksDisclaimer}</p>
     </section>
   );
 }
 
 export function RoomDetails({ room, issues, onClear }: { room: RoomBox | null; issues: ValidationIssue[]; onClear(): void }) {
+  const { t } = useI18n();
   return (
-    <section className="sec sec-room" aria-label="Room">
-      <h2>Room</h2>
-      {!room ? <p className="muted">Tap a room in the model to see its details.</p> : (
+    <section className="sec sec-room" aria-label={t.roomTitle}>
+      <h2>{t.roomTitle}</h2>
+      {!room ? <p className="muted">{t.tapRoomHint}</p> : (
         <div className="room" data-testid="room-details">
-          <div className="room-title"><strong>{room.name}</strong><button type="button" className="link" onClick={onClear}>Clear</button></div>
+          <div className="room-title"><strong>{room.name}</strong><button type="button" className="link" onClick={onClear}>{t.clear}</button></div>
           <dl>
-            <dt>Id</dt><dd>{room.roomId}</dd>
-            <dt>Type</dt><dd>{room.type}</dd>
-            <dt>Floor</dt><dd>{room.floorName} (level {room.floorLevel})</dd>
-            <dt>Size</dt><dd>{describeSize(room)}</dd>
-            <dt>Corner</dt><dd>x {room.x} m, y {room.y} m (south-west)</dd>
-            <dt>Openings</dt><dd>{room.openings.length ? room.openings.map((o) => `${o.kind} on ${o.wall}`).join(", ") : "none"}</dd>
+            <dt>{t.fieldId}</dt><dd>{room.roomId}</dd>
+            <dt>{t.fieldType}</dt><dd>{t.roomType(room.type)}</dd>
+            <dt>{t.fieldFloor}</dt><dd>{t.floorLine(room.floorName, room.floorLevel)}</dd>
+            <dt>{t.fieldSize}</dt><dd>{describeSize(room)}</dd>
+            <dt>{t.fieldCorner}</dt><dd>{t.cornerCoords(room.x, room.y)}</dd>
+            <dt>{t.fieldOpenings}</dt><dd>{room.openings.length ? room.openings.map((o) => t.openingItem(o.kind, o.wall)).join(", ") : t.noneText}</dd>
           </dl>
           {issues.length > 0 && <ul className="room-issues">{issues.map((i, k) => <li key={k} className={`issue-${i.severity}`}>{i.message}</li>)}</ul>}
         </div>
@@ -98,20 +105,21 @@ export function RoomDetails({ room, issues, onClear }: { room: RoomBox | null; i
 }
 
 export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: number): void; following?: boolean; onFollow?: () => void }) {
+  const { t } = useI18n();
   const current = useRef<HTMLLIElement>(null);
   useEffect(() => { current.current?.scrollIntoView?.({ block: "nearest" }); }, [p.index]);
   return (
-    <section className="sec sec-steps" aria-label="Steps">
-      <h2>Steps{p.steps.length > 0 && <span className="count">{p.index + 1} / {p.steps.length}</span>}</h2>
-      {p.onFollow && p.following === false && <button type="button" className="link" onClick={p.onFollow}>Jump to latest and follow</button>}
-      {p.steps.length === 0 ? <p className="muted">No tool calls yet.</p> : (
+    <section className="sec sec-steps" aria-label={t.stepsTitle}>
+      <h2>{t.stepsTitle}{p.steps.length > 0 && <span className="count">{p.index + 1} / {p.steps.length}</span>}</h2>
+      {p.onFollow && p.following === false && <button type="button" className="link" onClick={p.onFollow}>{t.jumpToLatest}</button>}
+      {p.steps.length === 0 ? <p className="muted">{t.noToolCallsYet}</p> : (
         <ol className="steps">
           {p.steps.map((s, i) => (
             <li key={i} ref={i === p.index ? current : undefined}>
               <button type="button" className="step" aria-current={i === p.index ? "step" : undefined} onClick={() => p.onSelect(i)}>
                 <span className="step-n">{i + 1}</span>
                 <span className="step-body">
-                  <span className="step-tool">{s.toolName}{!s.ok && <em> · refused</em>}</span>
+                  <span className="step-tool">{s.toolName}{!s.ok && <em> · {t.refusedTag}</em>}</span>
                   <span className="step-sum">{s.ok ? s.summary : s.error?.message ?? s.summary}</span>
                 </span>
                 <span className={`pill ${s.validation.errorCount ? "pill-error" : s.buildingSnapshot ? "pill-ok" : "pill-idle"}`}>
@@ -128,36 +136,40 @@ export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: num
 
 /** Replay transport: case picker, previous / play / next, timeline, and what the current step did. */
 export function ReplayBar({ replay, step }: { replay: ReplaySource; step: TraceStep | null }) {
+  const { t } = useI18n();
   const n = replay.steps.length;
+  const localizedError = localizeReplayError(replay.error, t);
   return (
     <div className="replaybar" data-testid="replaybar">
       <div className="replaybar-row">
         <label className="case">
-          <span className="sr-only">Replay</span>
-          <select value={replay.currentId ?? ""} onChange={(e) => replay.select(e.target.value)} disabled={replay.entries.length < 2} aria-label="Choose a replay">
-            {replay.entries.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+          <span className="sr-only">{t.replayPickerLabel}</span>
+          <select value={replay.currentId ?? ""} onChange={(e) => replay.select(e.target.value)} disabled={replay.entries.length < 2} aria-label={t.chooseReplayAria}>
+            {replay.entries.map((e) => <option key={e.id} value={e.id}>{t.replayTitle(e.id, e.title)}</option>)}
           </select>
         </label>
         {replay.meta?.fixture && <span className="fixture" data-testid="fixture-label">{replay.meta.label ?? FIXTURE_LABEL}</span>}
         {replay.meta && !replay.meta.fixture && replay.meta.recordedBy && (
-          <span className="recorded" data-testid="recorded-label" title={replay.meta.prompt}>Recorded with {replay.meta.recordedBy}{replay.meta.recordedAt ? ` · ${replay.meta.recordedAt.slice(0, 10)}` : ""}</span>
+          <span className="recorded" data-testid="recorded-label" title={replay.meta.prompt}>
+            {t.recordedWith(replay.meta.recordedBy, replay.meta.recordedAt ? replay.meta.recordedAt.slice(0, 10) : undefined)}
+          </span>
         )}
       </div>
       <div className="replaybar-row transport">
-        <button type="button" onClick={replay.prev} disabled={replay.index <= 0} aria-label="Previous step">◀</button>
-        <button type="button" className="play" onClick={replay.toggle} disabled={n < 2} aria-label={replay.playing ? "Pause" : "Play"}>{replay.playing ? "❚❚" : "▶"}</button>
-        <button type="button" onClick={replay.next} disabled={replay.index >= n - 1} aria-label="Next step">▶▏</button>
+        <button type="button" onClick={replay.prev} disabled={replay.index <= 0} aria-label={t.previousStep}>◀</button>
+        <button type="button" className="play" onClick={replay.toggle} disabled={n < 2} aria-label={replay.playing ? t.pause : t.play}>{replay.playing ? "❚❚" : "▶"}</button>
+        <button type="button" onClick={replay.next} disabled={replay.index >= n - 1} aria-label={t.nextStep}>▶▏</button>
         <input type="range" min={0} max={Math.max(n - 1, 0)} step={1} value={Math.max(replay.index, 0)} disabled={n < 2}
-          onChange={(e) => replay.seek(Number(e.target.value))} aria-label="Timeline" aria-valuetext={n ? `Step ${replay.index + 1} of ${n}` : "No steps"} />
+          onChange={(e) => replay.seek(Number(e.target.value))} aria-label={t.timelineAria} aria-valuetext={n ? t.stepOfValueText(replay.index + 1, n) : t.noStepsText} />
         <span className="count" data-testid="step-counter">{n ? `${replay.index + 1} / ${n}` : "0 / 0"}</span>
       </div>
       <p className="replaybar-note" data-testid="step-note" aria-live="polite">
-        {replay.error ? replay.error : replay.loading ? "Loading replay…" : step ? (
+        {localizedError ? localizedError : replay.loading ? t.loadingReplay : step ? (
           <>
-            <strong>{step.toolName}</strong> — {step.ok ? step.summary : `refused: ${step.error?.message ?? step.summary}`}
-            {" · "}{!step.buildingSnapshot ? "no model yet" : step.validation.errorCount ? `${step.validation.errorCount} error${step.validation.errorCount === 1 ? "" : "s"}` : "all checks pass"}
+            <strong>{step.toolName}</strong> — {step.ok ? step.summary : `${t.refusedPrefix}: ${step.error?.message ?? step.summary}`}
+            {" · "}{!step.buildingSnapshot ? t.noModelStatus : step.validation.errorCount ? t.errorCountShort(step.validation.errorCount) : t.allChecksPassShort}
           </>
-        ) : "No steps."}
+        ) : t.noStepsText}
       </p>
     </div>
   );
@@ -165,6 +177,7 @@ export function ReplayBar({ replay, step }: { replay: ReplaySource; step: TraceS
 
 /** Asks for the preview access token. The value is handed straight to the caller and never stored by this component. */
 export function TokenDialog({ rejected, onSubmit }: { rejected: boolean; onSubmit(token: string): void }) {
+  const { t } = useI18n();
   const [value, setValue] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -176,14 +189,14 @@ export function TokenDialog({ rejected, onSubmit }: { rejected: boolean; onSubmi
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-labelledby="token-title">
       <form className="modal-card" onSubmit={submit} autoComplete="off">
-        <h2 id="token-title">Access token required</h2>
-        <p>This preview is protected. Enter the access token set on the server (<code>ARCH_PREVIEW_TOKEN</code>).</p>
-        {rejected && <p className="warn" role="alert">That token was not accepted.</p>}
+        <h2 id="token-title">{t.tokenTitle}</h2>
+        <p>{t.tokenPromptBeforeCode}<code>ARCH_PREVIEW_TOKEN</code>{t.tokenPromptAfterCode}</p>
+        {rejected && <p className="warn" role="alert">{t.tokenRejected}</p>}
         {/* Not type="password": browsers offer to save those. Masked with CSS instead (.secret). */}
         <input type="text" className="secret" name="preview-access" value={value} onChange={(e) => setValue(e.target.value)} autoFocus
-          autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} inputMode="text" data-lpignore="true" data-1p-ignore="true" aria-label="Access token" data-testid="token-input" />
-        <button type="submit" className="primary" disabled={!value.trim()}>Connect</button>
-        <p className="muted small">Kept in this tab's memory only: not saved, not put in the address bar. Reloading the page asks again.</p>
+          autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} inputMode="text" data-lpignore="true" data-1p-ignore="true" aria-label={t.accessTokenAria} data-testid="token-input" />
+        <button type="submit" className="primary" disabled={!value.trim()}>{t.connectBtn}</button>
+        <p className="muted small">{t.tokenMemoryOnlyNote}</p>
       </form>
     </div>
   );

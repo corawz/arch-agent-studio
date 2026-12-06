@@ -10,19 +10,37 @@ import type { ViewFactory, ViewLike } from "../src/components/Viewport.js";
 import type { LiveDeps, SocketLike } from "../src/model/liveClient.js";
 import { encodeTokenProtocol } from "../src/model/liveClient.js";
 import type { SceneModel } from "../src/model/sceneModel.js";
+import type { RenderStyle } from "../src/three/SceneView.js";
+import { LANG_STORAGE_KEY } from "../src/i18n/messages.js";
 import { FIXTURE_LABEL } from "../src/components/panels.js";
 import { sampleSession, toUpdate } from "./helpers.js";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); window.history.replaceState(null, "", "/"); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
 
 /** Stand-in for the WebGL view: records what the app asks it to draw. */
 function fakeView() {
-  const log = { models: [] as (SceneModel | null)[], focus: [] as { center: number[]; radius: number }[], resets: 0, selected: [] as (string | null)[], pick: (_: string | null) => {} };
+  const log = {
+    models: [] as (SceneModel | null)[],
+    focus: [] as { center: number[]; radius: number }[],
+    resets: 0,
+    selected: [] as (string | null)[],
+    styles: [] as RenderStyle[],
+    ariaLabels: [] as string[],
+    pick: (_: string | null) => {},
+  };
   const createView: ViewFactory = (_el, callbacks) => {
     log.pick = callbacks.onPick;
     const v: ViewLike = {
       setModel: (m, s) => { log.models.push(m); log.selected.push(s); },
       setSelected: (s) => { log.selected.push(s); },
+      setStyle: (s) => { log.styles.push(s); },
+      setAriaLabel: (l) => { log.ariaLabels.push(l); },
       resetCamera: () => { log.resets++; },
       focus: (center, radius) => { log.focus.push({ center, radius }); },
       dispose: () => {},
@@ -236,6 +254,42 @@ describe("Static Replay page (the bundled real recordings)", () => {
       expect(screen.getByTestId("recorded-label").textContent).toMatch(/^Recorded with Claude Code \+ Fable 5\.2/);
       expect(screen.queryByTestId("fixture-label")).toBeNull();
     }
+  });
+
+  it("auto-detects browser language without touching localStorage, supports ?lang=, and switches EN/简/繁 + Studio/Blocks", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["zh-HK", "en-US"]);
+    const v1 = fakeView();
+    render(<App mode="replay" replayLoader={shipped} createView={v1.createView} />);
+    await waitFor(() => expect(screen.getByTestId("step-counter").textContent).toBe("9 / 9"));
+    expect(document.documentElement.lang).toBe("zh-TW");
+    expect(screen.getByTestId("mode-badge").textContent).toBe("靜態回放示範");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("雪梨街角咖啡館與獨立書店");
+    // Auto-detection never writes localStorage.
+    expect(window.localStorage.length).toBe(0);
+
+    // Style switch calls ViewLike.setStyle("blocks") and back to "studio".
+    expect(v1.log.styles[0]).toBe("studio");
+    fireEvent.click(screen.getByRole("button", { name: "色塊" }));
+    expect(v1.log.styles.at(-1)).toBe("blocks");
+    fireEvent.click(screen.getByRole("button", { name: "精模" }));
+    expect(v1.log.styles.at(-1)).toBe("studio");
+
+    // Manual switch to 简体中文 writes localStorage and updates everything immediately.
+    const langGroup = within(screen.getByTestId("lang-switch"));
+    fireEvent.click(langGroup.getByRole("button", { name: "简" }));
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(screen.getByTestId("mode-badge").textContent).toBe("静态回放演示");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("悉尼街角咖啡馆与独立书店");
+    expect(window.localStorage.getItem(LANG_STORAGE_KEY)).toBe("zh-CN");
+
+    cleanup();
+    // ?lang=zh-TW overrides the stored zh-CN value cleanly.
+    window.history.replaceState(null, "", "/?lang=en");
+    const v2 = fakeView();
+    render(<App mode="replay" replayLoader={shipped} createView={v2.createView} />);
+    await waitFor(() => expect(screen.getByTestId("step-counter").textContent).toBe("9 / 9"));
+    expect(document.documentElement.lang).toBe("en");
+    expect(screen.getByTestId("mode-badge").textContent).toBe("Static Replay Demo");
   });
 });
 

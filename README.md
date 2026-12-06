@@ -82,6 +82,13 @@ Arch Agent Studio takes the opposite approach.
 
 - Mobile/remote-first: on a phone the 3D view is the main area with a collapsible bottom sheet;
   on a desktop it sits next to a fixed sidebar. One-finger rotate, two-finger zoom and pan.
+- **Studio / Blocks 3D render toggle**: defaults to a physical architectural maquette view
+  (projected floor slabs, top-storey roof parapets, mullioned windows with sills, timber/glazed
+  doors, open-air landscaped courtyards, glazed atriums, limestone-and-timber plinth and site
+  trees), with a bottom-right switch to inspect raw engineering massing blocks at any time.
+- **Trilingual UI (`EN` / `简` / `繁`)**: works 100% client-side on static hosting by following
+  your browser language (`navigator.languages`), with an optional `?lang=en|zh-CN|zh-TW` URL
+  parameter and a manual `EN | 简 | 繁` toggle in the top bar (saved only when clicked).
 - Rooms with errors are highlighted in red; selecting an issue isolates its floor and frames the
   room; a clean layout shows a green pass state.
 - Floor filter and exploded view; tap or hover a room for its name, type, floor, size and area.
@@ -94,12 +101,12 @@ Arch Agent Studio takes the opposite approach.
 ## Screenshots
 
 Captured in Chrome from the bundled static replay recordings (`Sydney Corner Café & Bookshop` and
-`Architecture School Studio & Pin-up Gallery`):
+`Urban Courtyard House`):
 
 | | |
 |---|---|
 | ![Desktop: finished building](docs/screenshots/desktop-building.png) | ![Desktop: a rule violation highlighted in red](docs/screenshots/desktop-violation.png) |
-| ![Phone, portrait: 3D view with bottom sheet](docs/screenshots/mobile-portrait.png) | ![Static replay: studio & gallery recording](docs/screenshots/static-replay.png) |
+| ![Phone, portrait: 3D view with bottom sheet](docs/screenshots/mobile-portrait.png) | ![Static replay: urban courtyard house](docs/screenshots/static-replay.png) |
 
 ## Quick start
 
