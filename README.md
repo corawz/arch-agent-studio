@@ -188,23 +188,22 @@ so its defaults are conservative.
 - The viewer has been checked in desktop Chrome and at phone widths in Chrome's device mode;
   testing on a range of physical phones is still to come.
 
-## AI collaboration disclosure
+## AI-assisted development
 
-This project is designed and developed by its author with AI-assisted engineering. The author
-defined the core architecture, the cross-harness integration strategy, the product requirements,
-the security boundaries and the acceptance bar, and reviewed and accepted each milestone. AI coding
-assistants helped write the code, the tests and the replay recordings, and reviewed one another's
-work. The recordings in the replay
-site were produced by a model calling the tools; none of their steps were written or edited by
-hand.
+Arch Agent Studio was conceived, designed, and developed by Cora using an AI-assisted engineering
+workflow.
+
+Cora defined the project's core architecture, cross-harness integration strategy, product design,
+mobile-first remote experience, and technical requirements, and led its iterative development,
+technical decision-making, and quality assurance.
+
+Her AI development partners, Claude Fable 5.2 (Anthropic) and Gemini 4 Neon (Google), worked on
+implementation, testing, replay generation, and code review. The recordings in the replay site were
+produced by a model calling the tools; none of their steps were written or edited by hand.
 
 ## Acknowledgments
 
-Arch Agent Studio was conceived, designed, and developed by Cora with AI-assisted engineering.
-Its core architecture, cross-harness integration strategy, product requirements, and mobile-first
-remote experience were defined by Cora.
-
-Development was assisted by **Claude Fable 5.2** (Anthropic) and **Gemini 4 Neon** (Google).
+Thank you to Claude Fable 5.2 and Gemini 4 Neon, Cora's development partners on this project.
 
 ## License
 
