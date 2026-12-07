@@ -19,6 +19,8 @@ beforeAll(() => {
   writeFileSync(path.join(dist, "index.html"), INDEX);
   writeFileSync(path.join(dist, "assets", "app.js"), "console.log('viewer')");
   writeFileSync(path.join(dist, "assets", "app.css"), "body{margin:0}");
+  writeFileSync(path.join(dist, "assets", "chair.glb"), "glTF");
+  writeFileSync(path.join(dist, "assets", "plaster.jpg"), "JPEG");
   writeFileSync(path.join(dist, ".env"), SECRET);                 // dotfile: never listed
   writeFileSync(path.join(dist, "notes.sh"), SECRET);             // unknown type: never listed
   writeFileSync(path.join(tmp, "secret.txt"), SECRET);            // sibling of the build dir
@@ -81,6 +83,8 @@ describe("preview hosts the built viewer page, read-only", () => {
     expect(js).toMatchObject({ status: 200, body: "console.log('viewer')" });
     expect(js.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect((await raw(base, "GET", "/assets/app.css")).headers["content-type"]).toBe("text/css; charset=utf-8");
+    expect((await raw(base, "GET", "/assets/chair.glb")).headers["content-type"]).toBe("model/gltf-binary");
+    expect((await raw(base, "GET", "/assets/plaster.jpg")).headers["content-type"]).toBe("image/jpeg");
     for (const r of [js, await raw(base, "GET", "/")]) {
       expect(r.headers["x-content-type-options"]).toBe("nosniff");
       expect(r.headers["referrer-policy"]).toBe("no-referrer");
@@ -123,7 +127,7 @@ describe("preview hosts the built viewer page, read-only", () => {
     // A path that normalises to a real asset serves that asset and nothing else.
     expect((await raw(base, "GET", "/assets/../index.html")).body).toBe(INDEX);
     const site = loadStaticSite(dist)!;
-    expect([...site.assets.keys()].sort()).toEqual(["/", "/assets/app.css", "/assets/app.js", "/index.html"]);
+    expect([...site.assets.keys()].sort()).toEqual(["/", "/assets/app.css", "/assets/app.js", "/assets/chair.glb", "/assets/plaster.jpg", "/index.html"]);
   });
 
   it("still GET/HEAD only: every write method is 405 on the page and its assets, and the Host check still applies", async () => {

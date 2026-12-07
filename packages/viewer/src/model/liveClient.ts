@@ -3,7 +3,7 @@
  * Read-only: it never sends anything to the server except the requests themselves.
  *
  * The access token (if the server wants one) lives only in this object's memory. It goes out in the
- * Authorization header for HTTP and in the WebSocket sub-protocol list, never in a URL.
+ * Authorization header for HTTP and in the WebSocket sub-protocol list, never in a URL (decisions.md D-006).
  */
 import type { SessionTrace } from "@arch-agent-studio/core";
 import { isUpdateMessage, mergeUpdate, parseReplay, type TraceStep } from "./steps.js";

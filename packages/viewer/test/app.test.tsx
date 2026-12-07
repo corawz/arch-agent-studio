@@ -384,5 +384,75 @@ describe("Live page", () => {
     expect(document.body.innerHTML).not.toContain(TOKEN);
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
     expect(document.cookie).toBe("");
+    // Live mode must never render the replay-only 2-mode workspace switcher.
+    expect(screen.queryByTestId("workspace-mode-switch")).toBeNull();
+  });
+});
+
+describe("M4 Workstream A UI (localized core, compare bar, sandbox — no built-in harness/BYOK)", () => {
+  const SHIPPED = path.join(HERE, "../replay-public/replays");
+  const shipped: ReplayLoader = {
+    catalog: async () => (JSON.parse(readFileSync(path.join(SHIPPED, "index.json"), "utf8")) as { replays: ReplayEntry[] }).replays,
+    load: async (e) => JSON.parse(readFileSync(path.join(SHIPPED, e.file), "utf8")),
+  };
+
+  it("A1 + A2: shows Error->Repair highlight on sydney-corner-cafe and translates issue & step text in zh-CN", async () => {
+    window.history.replaceState(null, "", "/?lang=zh-CN");
+    const v = fakeView();
+    render(<App mode="replay" replayLoader={shipped} createView={v.createView} />);
+    await waitFor(() => expect(screen.getByTestId("step-counter").textContent).toBe("9 / 9"));
+
+    // Compare bar is present for sydney-corner-cafe (Step 6 -> Step 7)
+    expect(screen.getByTestId("compare-bar")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("compare-error-btn"));
+    expect(screen.getByTestId("step-counter").textContent).toBe("6 / 9");
+    expect(screen.getByTestId("validation-badge").textContent).toBe("✕ 1 处错误");
+    expect(screen.getByTestId("step-note").textContent).toContain("修改第 1 层房间「f2-reading」");
+    expect(screen.getByText(/第 1 层房间「f2-reading」与「f2-bookshop」重叠/)).toBeTruthy();
+    expect(lastModel(v.log)!.rooms.filter((r) => r.error)).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId("compare-repair-btn"));
+    expect(screen.getByTestId("step-counter").textContent).toBe("7 / 9");
+    expect(screen.getByTestId("validation-badge").textContent).toContain("✓ 校验通过");
+    expect(lastModel(v.log)!.rooms.some((r) => r.error)).toBe(false);
+
+    // Zero storage touched when using ?lang=zh-CN
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+  });
+
+  it("A3: Free Build sandbox triggers violations, repairs deterministically via rule engine, and imports replay", async () => {
+    const v = fakeView();
+    render(<App mode="replay" replayLoader={shipped} createView={v.createView} />);
+    await waitFor(() => expect(screen.getByTestId("step-counter").textContent).toBe("9 / 9"));
+
+    fireEvent.click(screen.getByTestId("mode-btn-sandbox"));
+    expect(screen.getByTestId("sandbox-panel")).toBeTruthy();
+    expect(screen.getByTestId("mode-badge").textContent).toBe("Free Build Sandbox");
+    expect(screen.getByTestId("validation-badge").textContent).toContain("Valid");
+
+    // Honest naming: Auto-Repair (Rule Engine), never "AI Repair"
+    const repairBtn = screen.getByTestId("auto-repair-btn") as HTMLButtonElement;
+    expect(repairBtn.textContent).toBe("Auto-Repair (Rule Engine)");
+    expect(repairBtn.disabled).toBe(true);
+
+    // Trigger Room Overlap -> red error -> click Auto-Repair -> green valid
+    fireEvent.click(screen.getByTestId("trigger-overlap"));
+    expect(screen.getByTestId("validation-badge").textContent).toMatch(/✕ \d+ error/);
+    expect(lastModel(v.log)!.rooms.some((r) => r.error)).toBe(true);
+    expect(repairBtn.disabled).toBe(false);
+
+    fireEvent.click(repairBtn);
+    expect(screen.getByTestId("validation-badge").textContent).toContain("Valid");
+    expect(lastModel(v.log)!.rooms.some((r) => r.error)).toBe(false);
+    expect(screen.getByTestId("repair-status").textContent).toContain("Rule engine fixed");
+
+    // Import current replay into sandbox
+    fireEvent.click(screen.getByTestId("sandbox-import-btn"));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sydney Corner Café & Bookshop");
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+
+    // D-001 / D-010: No built-in chat UI or BYOK panel in the viewer.
+    expect(screen.queryByTestId("mode-btn-ai")).toBeNull();
+    expect(screen.queryByTestId("byok-panel")).toBeNull();
   });
 });

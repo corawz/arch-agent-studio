@@ -83,12 +83,24 @@ Arch Agent Studio takes the opposite approach.
 - Mobile/remote-first: on a phone the 3D view is the main area with a collapsible bottom sheet;
   on a desktop it sits next to a fixed sidebar. One-finger rotate, two-finger zoom and pan.
 - **Studio / Blocks 3D render toggle**: defaults to a physical architectural maquette view
-  (projected floor slabs, top-storey roof parapets, mullioned windows with sills, timber/glazed
-  doors, open-air landscaped courtyards, glazed atriums, limestone-and-timber plinth and site
-  trees), with a bottom-right switch to inspect raw engineering massing blocks at any time.
+  (hollow plaster walls with normal relief, stone sills/lintels and corner quoins, pitched clay-tile
+  hip roofs with pent eaves, translucent glazing with slim mullions, full-notch timber terraces with
+  frosted glass balustrades and a steel-framed glass canopy, CC0 decorative scale furniture,
+  miniature figures and façade plantings, lazy-loaded procedural trees, and crisp section cuts when
+  filtering or exploding floors), with a bottom-right switch to inspect raw engineering massing
+  blocks at any time. All decorative assets are purely visual and never alter the underlying
+  geometry or validation rules.
 - **Trilingual UI (`EN` / `简` / `繁`)**: works 100% client-side on static hosting by following
   your browser language (`navigator.languages`), with an optional `?lang=en|zh-CN|zh-TW` URL
-  parameter and a manual `EN | 简 | 繁` toggle in the top bar (saved only when clicked).
+  parameter and a manual `EN | 简 | 繁` toggle in the top bar (saved only when clicked), including
+  localized geometry validation messages, suggestions, and step summaries.
+- **Two zero-install web demo modes** (in the static site; Live mode stays strictly read-only, and
+  the viewer intentionally ships no built-in chat UI, agent harness, or BYOK key form):
+  - **Watch Demo**: bundled real Claude Code MCP recordings with a one-click **Error → Repair**
+    highlight bar to toggle directly between the red violation frame and the repaired green frame.
+  - **Free Build (Interactive Sandbox)**: runs `@arch-agent-studio/core` directly in the browser
+    with no API key — edit/add/delete rooms, trigger 4 classic geometry violations on demand, run
+    deterministic **Auto-Repair (Rule Engine)**, and export standard glTF 2.0 / JSON.
 - Rooms with errors are highlighted in red; selecting an issue isolates its floor and frames the
   room; a clean layout shows a green pass state.
 - Floor filter and exploded view; tap or hover a room for its name, type, floor, size and area.
@@ -211,6 +223,11 @@ produced by a model calling the tools; none of their steps were written or edite
 ## Acknowledgments
 
 Thank you to Claude Fable 5.2 and Gemini 4 Neon, Cora's development partners on this project.
+
+Third-party 3D assets bundled for the optional Studio maquette view (all locally hosted, zero external requests):
+- Procedural trees powered by [`@dgreenheck/ez-tree`](https://github.com/dgreenheck/ez-tree) (MIT).
+- Maquette furniture, outdoor terrace sets, and PBR surface textures from [Poly Haven](https://polyhaven.com) (CC0 1.0).
+- Scale figures (*Mini Characters 2.0*) and façade plantings (*Nature Kit 2.1*) from [Kenney](https://kenney.nl) (CC0 1.0).
 
 ## License
 

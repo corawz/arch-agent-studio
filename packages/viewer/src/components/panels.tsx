@@ -1,17 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { ValidationIssue, ValidationReport } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
+import { localizeIssueMessage, localizeIssueSuggestion, localizeStepDisplay } from "../i18n/localizeCore.js";
 import { localizeReplayError } from "../i18n/messages.js";
+import { findErrorRepairPair } from "../model/compare.js";
 import { describeSize, type FloorFilter, type FloorSlab, type RoomBox } from "../model/sceneModel.js";
 import type { TraceStep } from "../model/steps.js";
 import type { LiveStatus } from "../model/liveClient.js";
 import type { ReplaySource } from "../app/sources.js";
 
 export const FIXTURE_LABEL = "Dev Fixture — 非真实模型实验";
+export type WorkspaceMode = "replay" | "sandbox";
 
-export function ConnectionBadge({ mode, status }: { mode: "live" | "replay"; status: LiveStatus }) {
+export function ConnectionBadge({ mode, status, workspaceMode = "replay" }: { mode: "live" | "replay"; status: LiveStatus; workspaceMode?: WorkspaceMode }) {
   const { t } = useI18n();
-  if (mode === "replay") return <span className="badge badge-replay" data-testid="mode-badge">{t.staticReplayDemo}</span>;
+  if (mode === "replay") {
+    if (workspaceMode === "sandbox") {
+      return <span className="badge badge-sandbox" data-testid="mode-badge">{t.sandboxModeBadge}</span>;
+    }
+    return <span className="badge badge-replay" data-testid="mode-badge">{t.staticReplayDemo}</span>;
+  }
   return <span className={`badge badge-${status}`} data-testid="mode-badge" role="status"><i className="dot" aria-hidden="true" />{t.liveStatusLabel[status]}</span>;
 }
 
@@ -49,7 +57,7 @@ export function FloorControls(p: { floors: FloorSlab[]; floorFilter: FloorFilter
 }
 
 export function IssueList(p: { validation: ValidationReport; hasModel: boolean; activeIndex: number | null; onSelect(issue: ValidationIssue, index: number): void }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { issues } = p.validation;
   return (
     <section className="sec sec-issues" aria-label={t.validationTitle}>
@@ -68,8 +76,8 @@ export function IssueList(p: { validation: ValidationReport; hasModel: boolean; 
                       {codeTag && <span className="issue-code-tag">{codeTag}</span>}
                       <span className="issue-where">{issue.floorLevel === null ? t.severalFloors : t.floorNumber(issue.floorLevel)} · {issue.roomIds.join(", ") || "—"}</span>
                     </span>
-                    <span className="issue-msg">{issue.message}</span>
-                    <span className="issue-fix">{issue.suggestion}</span>
+                    <span className="issue-msg">{localizeIssueMessage(issue, locale)}</span>
+                    <span className="issue-fix">{localizeIssueSuggestion(issue, locale)}</span>
                   </button>
                 </li>
               );
@@ -82,7 +90,7 @@ export function IssueList(p: { validation: ValidationReport; hasModel: boolean; 
 }
 
 export function RoomDetails({ room, issues, onClear }: { room: RoomBox | null; issues: ValidationIssue[]; onClear(): void }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   return (
     <section className="sec sec-room" aria-label={t.roomTitle}>
       <h2>{t.roomTitle}</h2>
@@ -97,17 +105,19 @@ export function RoomDetails({ room, issues, onClear }: { room: RoomBox | null; i
             <dt>{t.fieldCorner}</dt><dd>{t.cornerCoords(room.x, room.y)}</dd>
             <dt>{t.fieldOpenings}</dt><dd>{room.openings.length ? room.openings.map((o) => t.openingItem(o.kind, o.wall)).join(", ") : t.noneText}</dd>
           </dl>
-          {issues.length > 0 && <ul className="room-issues">{issues.map((i, k) => <li key={k} className={`issue-${i.severity}`}>{i.message}</li>)}</ul>}
+          {issues.length > 0 && <ul className="room-issues">{issues.map((i, k) => <li key={k} className={`issue-${i.severity}`}>{localizeIssueMessage(i, locale)}</li>)}</ul>}
         </div>
       )}
     </section>
   );
 }
 
-export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: number): void; following?: boolean; onFollow?: () => void }) {
-  const { t } = useI18n();
+export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: number): void; following?: boolean; onFollow?: () => void; autoScroll?: boolean }) {
+  const { locale, t } = useI18n();
   const current = useRef<HTMLLIElement>(null);
-  useEffect(() => { current.current?.scrollIntoView?.({ block: "nearest" }); }, [p.index]);
+  useEffect(() => {
+    if (p.autoScroll !== false) current.current?.scrollIntoView?.({ block: "nearest" });
+  }, [p.index, p.autoScroll]);
   return (
     <section className="sec sec-steps" aria-label={t.stepsTitle}>
       <h2>{t.stepsTitle}{p.steps.length > 0 && <span className="count">{p.index + 1} / {p.steps.length}</span>}</h2>
@@ -120,7 +130,7 @@ export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: num
                 <span className="step-n">{i + 1}</span>
                 <span className="step-body">
                   <span className="step-tool">{s.toolName}{!s.ok && <em> · {t.refusedTag}</em>}</span>
-                  <span className="step-sum">{s.ok ? s.summary : s.error?.message ?? s.summary}</span>
+                  <span className="step-sum">{localizeStepDisplay(s, locale)}</span>
                 </span>
                 <span className={`pill ${s.validation.errorCount ? "pill-error" : s.buildingSnapshot ? "pill-ok" : "pill-idle"}`}>
                   {s.validation.errorCount ? `${s.validation.errorCount} ✕` : s.buildingSnapshot ? "✓" : "–"}
@@ -134,11 +144,19 @@ export function StepList(p: { steps: TraceStep[]; index: number; onSelect(i: num
   );
 }
 
-/** Replay transport: case picker, previous / play / next, timeline, and what the current step did. */
+/** Replay transport: case picker, previous / play / next, timeline, error->repair compare bar, and current step summary. */
 export function ReplayBar({ replay, step }: { replay: ReplaySource; step: TraceStep | null }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const n = replay.steps.length;
   const localizedError = localizeReplayError(replay.error, t);
+  const pair = useMemo(() => findErrorRepairPair(replay.steps), [replay.steps]);
+  const localizedCodes = pair
+    ? pair.errorCodes.map((c) => {
+        const tag = t.issueCodeTag(c);
+        return tag ? `${c}${tag}` : c;
+      }).join(" + ")
+    : "";
+
   return (
     <div className="replaybar" data-testid="replaybar">
       <div className="replaybar-row">
@@ -163,10 +181,40 @@ export function ReplayBar({ replay, step }: { replay: ReplaySource; step: TraceS
           onChange={(e) => replay.seek(Number(e.target.value))} aria-label={t.timelineAria} aria-valuetext={n ? t.stepOfValueText(replay.index + 1, n) : t.noStepsText} />
         <span className="count" data-testid="step-counter">{n ? `${replay.index + 1} / ${n}` : "0 / 0"}</span>
       </div>
+      {pair && !replay.loading && !localizedError && (
+        <div className="compare-bar" data-testid="compare-bar">
+          <div className="compare-head">
+            <span className="compare-title">{t.compareHeading}</span>
+            <div className="compare-actions" role="group" aria-label={t.compareHeading}>
+              <button
+                type="button"
+                className="compare-btn compare-err"
+                data-testid="compare-error-btn"
+                aria-pressed={replay.index === pair.errorStepIndex}
+                onClick={() => replay.seek(pair.errorStepIndex)}
+              >
+                {t.compareErrorBtn(pair.errorStepIndex + 1, pair.errorCountBefore)}
+              </button>
+              <button
+                type="button"
+                className="compare-btn compare-ok"
+                data-testid="compare-repair-btn"
+                aria-pressed={replay.index === pair.repairStepIndex}
+                onClick={() => replay.seek(pair.repairStepIndex)}
+              >
+                {t.compareRepairBtn(pair.repairStepIndex + 1, pair.fullyRepaired, pair.errorCountAfter)}
+              </button>
+            </div>
+          </div>
+          <p className="compare-detail" data-testid="compare-detail">
+            {`${localizedCodes} → ${pair.repairToolName}${pair.repairArgsSummary ? ` · ${pair.repairArgsSummary}` : ""}`}
+          </p>
+        </div>
+      )}
       <p className="replaybar-note" data-testid="step-note" aria-live="polite">
         {localizedError ? localizedError : replay.loading ? t.loadingReplay : step ? (
           <>
-            <strong>{step.toolName}</strong> — {step.ok ? step.summary : `${t.refusedPrefix}: ${step.error?.message ?? step.summary}`}
+            <strong>{step.toolName}</strong> — {step.ok ? localizeStepDisplay(step, locale) : `${t.refusedPrefix}: ${localizeStepDisplay(step, locale)}`}
             {" · "}{!step.buildingSnapshot ? t.noModelStatus : step.validation.errorCount ? t.errorCountShort(step.validation.errorCount) : t.allChecksPassShort}
           </>
         ) : t.noStepsText}

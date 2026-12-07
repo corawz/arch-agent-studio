@@ -2,7 +2,7 @@
  * Building + validation report -> the plain data the 3D view draws.
  * No DOM, no WebGL: everything here is unit-testable.
  *
- * Coordinates follow the core convention: plan X east, plan Y north,
+ * Coordinates follow the core convention (see decisions.md D-005): plan X east, plan Y north,
  * level 0 at elevation 0; in the 3D scene x = X, y = up, z = -Y.
  */
 import { ROOM_COLORS, floorElevations, type Building, type Opening, type Room, type RoomType, type ValidationReport, type ValidationIssue } from "@arch-agent-studio/core";
@@ -71,6 +71,9 @@ export interface SceneModel {
   footprint: { width: number; depth: number };
   floors: FloorSlab[];
   rooms: RoomBox[];
+  /** Plan rects (scene x / z) of every courtyard on every floor, visible or not, so a single-storey view can
+   *  still tell where the open notch is (terraces, round 10). */
+  courtyards?: { floorLevel: number; x0: number; x1: number; z0: number; z1: number }[];
   /** Bounding sphere of everything visible, for framing the camera. */
   center: Vec3;
   radius: number;
@@ -135,6 +138,7 @@ export function buildSceneModel(building: Building | null, validation: Validatio
   const step = explodeStep(building);
   const floors: FloorSlab[] = [];
   const rooms: RoomBox[] = [];
+  const courtyards: NonNullable<SceneModel["courtyards"]> = [];
   const seenKeys = new Map<string, number>();
   const sorted = [...building.floors].sort((a, b) => a.level - b.level);
   const lowest = sorted[0]?.level ?? 0;
@@ -147,6 +151,11 @@ export function buildSceneModel(building: Building | null, validation: Validatio
     const errors = issueRoomIds(validation, "error", f.level);
     const warnings = issueRoomIds(validation, "warning", f.level);
     floors.push({ level: f.level, name: f.name, elevation: base, height, roomCount: f.rooms.length, errorCount: f.rooms.filter((r) => errors.has(r.id)).length, visible });
+    for (const r of f.rooms) {
+      if (r.type === "courtyard" && [r.x, r.y, r.width, r.depth].every(Number.isFinite) && r.width > 0 && r.depth > 0) {
+        courtyards.push({ floorLevel: f.level, x0: r.x, x1: r.x + r.width, z0: -(r.y + r.depth), z1: -r.y });
+      }
+    }
     if (!visible) continue;
     const boxHeight = Math.max(height - STOREY_GAP, 0.3);
     for (const r of f.rooms) {
@@ -184,7 +193,7 @@ export function buildSceneModel(building: Building | null, validation: Validatio
   }
   const center: Vec3 = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
   const radius = Math.max(Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2, 1);
-  return { buildingName: building.name, footprint: { ...building.footprint }, floors, rooms, center, radius };
+  return { buildingName: building.name, footprint: { ...building.footprint }, floors, rooms, courtyards, center, radius };
 }
 
 export interface FocusTarget { center: Vec3; radius: number; floorLevel: number | null; roomKeys: string[]; }

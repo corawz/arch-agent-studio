@@ -201,6 +201,44 @@ export interface Messages {
   couldNotLoadReplayList: string;
   couldNotLoadReplay: string;
   invalidReplayFormat: string;
+
+  // A2: Error -> Repair comparison highlight
+  compareHeading: string;
+  compareErrorBtn: (step1: number, errors: number) => string;
+  compareRepairBtn: (step1: number, fullyRepaired: boolean, remaining: number) => string;
+
+  // A3: Workspace 2-mode switch & Sandbox
+  workspaceModeAria: string;
+  workspaceDemo: string;
+  workspaceBuild: string;
+  sandboxModeBadge: string;
+  tabStudio: string;
+  sandboxTitle: string;
+  sandboxImportReplay: string;
+  sandboxResetPreset: string;
+  sandboxViolationsTitle: string;
+  violationOverlap: string;
+  violationOutOfBounds: string;
+  violationMinDim: string;
+  violationOpening: string;
+  autoRepairBtn: string;
+  autoRepairNote: string;
+  autoRepairNoErrors: string;
+  autoRepairDone: (steps: number, remaining: number) => string;
+  sandboxExportTitle: string;
+  exportGltfBtn: string;
+  exportJsonBtn: string;
+  sandboxAddRoomTitle: string;
+  sandboxEditRoomTitle: string;
+  sandboxRoomName: string;
+  sandboxRoomType: string;
+  sandboxFloor: string;
+  sandboxWidth: string;
+  sandboxDepth: string;
+  sandboxAddBtn: string;
+  sandboxApplyBtn: string;
+  sandboxDeleteBtn: string;
+  sandboxSelectRoomHint: string;
 }
 
 const REPLAY_TITLES: Record<Exclude<Locale, "en">, Record<string, string>> = {
@@ -350,6 +388,45 @@ const EN: Messages = {
   couldNotLoadReplayList: "Could not load the list of replays.",
   couldNotLoadReplay: "Could not load this replay.",
   invalidReplayFormat: "This file is not an arch-agent-studio replay.",
+
+  compareHeading: "⚡ Error → Repair",
+  compareErrorBtn: (step1, errors) => `Red error · Step ${step1} (${errors})`,
+  compareRepairBtn: (step1, ok, rem) => ok ? `Repaired · Step ${step1} (✓)` : `Improved · Step ${step1} (${rem})`,
+
+  workspaceModeAria: "Workspace mode",
+  workspaceDemo: "Watch Demo",
+  workspaceBuild: "Free Build",
+  sandboxModeBadge: "Free Build Sandbox",
+  tabStudio: "Build",
+  sandboxTitle: "Free Build Sandbox",
+  sandboxImportReplay: "Import Replay",
+  sandboxResetPreset: "Reset Preset",
+  sandboxViolationsTitle: "Trigger Geometry Violation",
+  violationOverlap: "Room Overlap",
+  violationOutOfBounds: "Out of Bounds",
+  violationMinDim: "Too Narrow",
+  violationOpening: "Opening Out",
+  autoRepairBtn: "Auto-Repair (Rule Engine)",
+  autoRepairNote: "Deterministic geometry rule engine (not AI) calling modify_room.",
+  autoRepairNoErrors: "No geometry errors to repair.",
+  autoRepairDone: (steps, rem) =>
+    rem === 0
+      ? `Rule engine fixed layout in ${steps} step${steps === 1 ? "" : "s"} (✓ Valid).`
+      : `Applied ${steps} repair step${steps === 1 ? "" : "s"}; ${rem} error${rem === 1 ? "" : "s"} remain.`,
+  sandboxExportTitle: "Export Model",
+  exportGltfBtn: "Export glTF 2.0",
+  exportJsonBtn: "Export JSON",
+  sandboxAddRoomTitle: "Add Room",
+  sandboxEditRoomTitle: "Edit Selected Room",
+  sandboxRoomName: "Name",
+  sandboxRoomType: "Type",
+  sandboxFloor: "Floor",
+  sandboxWidth: "W (m)",
+  sandboxDepth: "D (m)",
+  sandboxAddBtn: "Add Room",
+  sandboxApplyBtn: "Apply Changes",
+  sandboxDeleteBtn: "Delete Room",
+  sandboxSelectRoomHint: "Tap any room in the 3D view to edit or delete it.",
 };
 
 const ZH_CN_TYPES: Record<RoomType, string> = {
@@ -521,6 +598,45 @@ const ZH_CN: Messages = {
   couldNotLoadReplayList: "无法加载回放列表。",
   couldNotLoadReplay: "无法加载该条回放记录。",
   invalidReplayFormat: "该文件不是有效的 Arch Agent Studio 回放记录。",
+
+  compareHeading: "⚡ 报错 → 修复对比",
+  compareErrorBtn: (step1, errors) => `违规亮红 · 第${step1}步（${errors}处错）`,
+  compareRepairBtn: (step1, ok, rem) => ok ? `修复通过 · 第${step1}步（✓）` : `错误减少 · 第${step1}步（剩${rem}）`,
+
+  workspaceModeAria: "工作区模式",
+  workspaceDemo: "观看演示",
+  workspaceBuild: "自由建造",
+  sandboxModeBadge: "自由建造沙盒",
+  tabStudio: "建造",
+  sandboxTitle: "自由建造沙盒",
+  sandboxImportReplay: "导入当前回放",
+  sandboxResetPreset: "重置预设",
+  sandboxViolationsTitle: "一键制造经典违规",
+  violationOverlap: "房间重叠",
+  violationOutOfBounds: "超出地块",
+  violationMinDim: "尺寸过窄",
+  violationOpening: "门窗越墙",
+  autoRepairBtn: "自动修复（规则引擎）",
+  autoRepairNote: "由确定性几何规则引擎调用 modify_room 修复（非 AI）。",
+  autoRepairNoErrors: "当前无几何报错需要修复。",
+  autoRepairDone: (steps, rem) =>
+    rem === 0
+      ? `规则引擎已完成修复（共 ${steps} 步，✓ 全部通过）。`
+      : `规则引擎已执行 ${steps} 步修正，仍剩 ${rem} 处报错。`,
+  sandboxExportTitle: "导出模型",
+  exportGltfBtn: "导出 glTF 2.0",
+  exportJsonBtn: "导出 JSON",
+  sandboxAddRoomTitle: "添加房间",
+  sandboxEditRoomTitle: "编辑选中房间",
+  sandboxRoomName: "名称",
+  sandboxRoomType: "类型",
+  sandboxFloor: "楼层",
+  sandboxWidth: "宽 (m)",
+  sandboxDepth: "深 (m)",
+  sandboxAddBtn: "添加房间",
+  sandboxApplyBtn: "应用修改",
+  sandboxDeleteBtn: "删除房间",
+  sandboxSelectRoomHint: "点击 3D 沙盘中的任意房间即可编辑参数或删除。",
 };
 
 const ZH_TW: Messages = {
@@ -634,6 +750,45 @@ const ZH_TW: Messages = {
   couldNotLoadReplayList: "無法載入回放清單。",
   couldNotLoadReplay: "無法載入此筆回放紀錄。",
   invalidReplayFormat: "此檔案不是有效的 Arch Agent Studio 回放紀錄。",
+
+  compareHeading: "⚡ 報錯 → 修復對比",
+  compareErrorBtn: (step1, errors) => `違規亮紅 · 第${step1}步（${errors}項錯）`,
+  compareRepairBtn: (step1, ok, rem) => ok ? `修復通過 · 第${step1}步（✓）` : `錯誤減少 · 第${step1}步（剩${rem}）`,
+
+  workspaceModeAria: "工作區模式",
+  workspaceDemo: "觀看示範",
+  workspaceBuild: "自由建造",
+  sandboxModeBadge: "自由建造沙盒",
+  tabStudio: "建造",
+  sandboxTitle: "自由建造沙盒",
+  sandboxImportReplay: "匯入目前回放",
+  sandboxResetPreset: "重設預設",
+  sandboxViolationsTitle: "一鍵觸發經典違規",
+  violationOverlap: "房間重疊",
+  violationOutOfBounds: "超出基地",
+  violationMinDim: "尺寸過窄",
+  violationOpening: "門窗越牆",
+  autoRepairBtn: "自動修復（規則引擎）",
+  autoRepairNote: "由確定性幾何規則引擎呼叫 modify_room 修復（非 AI）。",
+  autoRepairNoErrors: "目前無幾何錯誤需要修復。",
+  autoRepairDone: (steps, rem) =>
+    rem === 0
+      ? `規則引擎已完成修復（共 ${steps} 步，✓ 全部通過）。`
+      : `規則引擎已執行 ${steps} 步修正，仍剩 ${rem} 項錯誤。`,
+  sandboxExportTitle: "匯出模型",
+  exportGltfBtn: "匯出 glTF 2.0",
+  exportJsonBtn: "匯出 JSON",
+  sandboxAddRoomTitle: "新增房間",
+  sandboxEditRoomTitle: "編輯選取房間",
+  sandboxRoomName: "名稱",
+  sandboxRoomType: "類型",
+  sandboxFloor: "樓層",
+  sandboxWidth: "寬 (m)",
+  sandboxDepth: "深 (m)",
+  sandboxAddBtn: "新增房間",
+  sandboxApplyBtn: "套用修改",
+  sandboxDeleteBtn: "刪除房間",
+  sandboxSelectRoomHint: "點選 3D 沙盤中的任意房間即可編輯參數或刪除。",
 };
 
 export const MESSAGES: Record<Locale, Messages> = {
