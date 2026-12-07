@@ -434,6 +434,7 @@ const ZH_CN_TYPES: Record<RoomType, string> = {
   office: "办公空间",
   meeting: "会议室",
   corridor: "走廊",
+  stair: "楼梯间",
   atrium: "中庭",
   studio: "工作室",
   restroom: "卫生间",
@@ -447,6 +448,7 @@ const ZH_TW_TYPES: Record<RoomType, string> = {
   office: "辦公空間",
   meeting: "會議室",
   corridor: "走廊",
+  stair: "樓梯間",
   atrium: "中庭",
   studio: "工作室",
   restroom: "洗手間",
@@ -476,6 +478,10 @@ const ZH_CN_CODES: Record<IssueCode, string> = {
   DUPLICATE_ID: "编号重复",
   OPENING_OUT_OF_WALL: "门窗越墙",
   DISCONNECTED_FLOOR_HINT: "独立区域提示",
+  STAIR_MISSING: "缺少楼梯",
+  STAIR_MISALIGNED: "楼梯上下没对齐",
+  SINGLE_STAIR_LARGE_FLOOR: "只有一部楼梯",
+  NO_DOOR_PATH: "门走不到",
 };
 
 const ZH_TW_CODES: Record<IssueCode, string> = {
@@ -485,6 +491,10 @@ const ZH_TW_CODES: Record<IssueCode, string> = {
   DUPLICATE_ID: "編號重複",
   OPENING_OUT_OF_WALL: "門窗越牆",
   DISCONNECTED_FLOOR_HINT: "獨立區域提示",
+  STAIR_MISSING: "缺少樓梯",
+  STAIR_MISALIGNED: "樓梯上下未對齊",
+  SINGLE_STAIR_LARGE_FLOOR: "只有一座樓梯",
+  NO_DOOR_PATH: "門走不到",
 };
 
 const ZH_CN: Messages = {

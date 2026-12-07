@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateBuilding, overlapRegion, roomsAdjacent, type Building } from "../src/index.js";
+import { validateBuilding, overlapRegion, roomsAdjacent, addRoomsBatch, type Building, type Room } from "../src/index.js";
 import { building, codes, room } from "./helpers.js";
 
 const only = (b: Building, code: string) => validateBuilding(b).issues.filter((i) => i.code === code);
@@ -173,5 +173,64 @@ describe("review regressions", () => {
     expect(bad.map((x) => x.roomIds[0]).sort()).toEqual(["inf", "nan"]);
     expect(bad.find((x) => x.roomIds[0] === "nan")!.details).toMatchObject({ nonFinite: ["x"] });
     expect(JSON.stringify(rep)).not.toContain("null,");
+  });
+});
+
+describe("stairs and door paths", () => {
+  const stair = (id: string, x: number, y: number, extra: Partial<Room> = {}) => room(id, x, y, 4, 5, { type: "stair", ...extra });
+  const twoFloors = (lower: Room[], upper: Room[]) => addRoomsBatch(addRoomsBatch(building([], 2), 0, lower), 1, upper);
+
+  it("a single-storey building needs no stair", () => {
+    expect(validateBuilding(building([room("a", 0, 0, 10, 10)])).issues).toEqual([]);
+  });
+  it("STAIR_MISSING on each occupied storey without a stair", () => {
+    const v = validateBuilding(twoFloors([room("a", 0, 0, 10, 10)], [room("b", 0, 0, 10, 10)]));
+    expect(v.issues.filter((i) => i.code === "STAIR_MISSING").map((i) => i.floorLevel)).toEqual([0, 1]);
+    expect(v.valid).toBe(true);
+  });
+  it("stacked stairs pass, shifted stairs are STAIR_MISALIGNED", () => {
+    expect(codes(validateBuilding(twoFloors([stair("s0", 0, 0), room("a", 4, 0, 6, 5)], [stair("s1", 0, 0), room("b", 4, 0, 6, 5)])).issues)).toEqual([]);
+    const [i] = only(twoFloors([stair("s0", 0, 0)], [stair("s1", 10, 5)]), "STAIR_MISALIGNED");
+    expect(i).toMatchObject({ severity: "warning", floorLevel: 1, roomIds: ["s0", "s1"] });
+  });
+  it("SINGLE_STAIR_LARGE_FLOOR only above 200 m2 per storey, cleared by a second stair", () => {
+    // 20 x 10 footprint: 4 x 5 stair + 16 x 10 room = 180 m2, under the threshold
+    expect(only(twoFloors([stair("s0", 0, 0), room("a", 4, 0, 16, 10)], [stair("s1", 0, 0), room("b", 4, 0, 16, 10)]), "SINGLE_STAIR_LARGE_FLOOR")).toEqual([]);
+    const wide = (second: "office" | "stair") => {
+      const b = { ...building([], 2), footprint: { width: 22, depth: 10 } };
+      const fl = (n: number) => [stair(`s${n}`, 0, 0), room(`c${n}`, 0, 5, 4, 5, { type: second }), room(`a${n}`, 4, 0, 18, 10)];
+      return addRoomsBatch(addRoomsBatch(b, 0, fl(0)), 1, fl(1));
+    };
+    // 20 + 20 + 180 = 220 m2 with one stair
+    expect(only(wide("office"), "SINGLE_STAIR_LARGE_FLOOR").map((i) => [i.floorLevel, i.details?.floorArea])).toEqual([[0, 220], [1, 220]]);
+    expect(only(wide("stair"), "SINGLE_STAIR_LARGE_FLOOR")).toEqual([]);
+  });
+  it("SINGLE_STAIR_LARGE_FLOOR for any single stair above 3 storeys", () => {
+    let b = building([], 4);
+    for (let l = 0; l < 4; l++) b = addRoomsBatch(b, l, [stair(`s${l}`, 0, 0), room(`a${l}`, 4, 0, 6, 5)]);
+    expect(only(b, "SINGLE_STAIR_LARGE_FLOOR")).toHaveLength(4);
+  });
+  it("NO_DOOR_PATH skips floors without doors and lists rooms the doors do not reach", () => {
+    const door = (id: string, wall: "north" | "south" | "east" | "west", offset: number) => ({ id, kind: "door" as const, wall, offset, width: 1 });
+    expect(only(building([room("a", 0, 0, 10, 10), room("b", 10, 0, 10, 10)]), "NO_DOOR_PATH")).toEqual([]);
+    const b = building([
+      room("lobby", 0, 0, 10, 5, { openings: [door("in", "south", 2), door("to-hall", "north", 2)] }),
+      room("hall", 0, 5, 10, 5),
+      room("store", 10, 0, 10, 10),
+    ]);
+    expect(only(b, "NO_DOOR_PATH").map((i) => i.roomIds)).toEqual([["store"]]);
+    const shut = building([room("lobby", 0, 0, 10, 5, { openings: [door("to-hall", "north", 2)] }), room("hall", 0, 5, 10, 5)]);
+    expect(only(shut, "NO_DOOR_PATH")[0]).toMatchObject({ details: { entrances: [] } });
+  });
+  it("NO_DOOR_PATH: on the entry floor a stair is not an entrance, only outside doors are", () => {
+    const door = (id: string, wall: "north" | "south" | "east" | "west", offset: number) => ({ id, kind: "door" as const, wall, offset, width: 1 });
+    // stair + lobby, lobby's only door leads into the stair: no way in from outside
+    const noWayIn = addRoomsBatch(building([], 1), 0, [stair("s0", 0, 0), room("lobby", 4, 0, 6, 5, { openings: [door("to-stair", "west", 2)] })]);
+    const a = only(noWayIn, "NO_DOOR_PATH");
+    expect(a).toHaveLength(1);
+    expect(a[0]!.message).toContain("cannot be entered");
+    // the lobby opens outside, but the stair has no door to it: the stair is cut off
+    const cutStair = addRoomsBatch(building([], 1), 0, [stair("s0", 0, 0), room("lobby", 4, 0, 6, 5, { openings: [door("in", "south", 2)] })]);
+    expect(only(cutStair, "NO_DOOR_PATH").map((i) => [i.roomIds, i.details?.entrances])).toEqual([[["s0"], ["lobby"]]]);
   });
 });

@@ -137,7 +137,7 @@ export function modifyRoom(b: Building, floorLevel: number, id: string, patch: u
   const p: RoomPatch = parse(RoomPatchSchema, patch, "room patch");
   if (Object.keys(p).length === 0) {
     throw new ArchError("INVALID_INPUT", "patch is empty.",
-      "Provide at least one of: name, type, x, y, width, depth, openings. The id cannot be changed.");
+      "Provide at least one of: name, type, x, y, width, depth, openings, hasLift. The id cannot be changed.");
   }
   const merged = parse(RoomSchema, { ...rm, ...p }, "room");
   const next: Floor = { ...floor, rooms: floor.rooms.map((x) => (x === rm ? merged : x)) };

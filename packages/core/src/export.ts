@@ -3,10 +3,11 @@
  * embedded as a base64 data URI, no binary side files and no heavy dependencies).
  *
  * glTF is Y-up, so plan coordinates are mapped as: gltf.x = X (east), gltf.y = elevation,
- * gltf.z = -Y (north points to -Z). Every room is one box node; all boxes share a single
- * unit-cube geometry and differ only by node translation/scale and material.
+ * gltf.z = -Y (north points to -Z). Every room is one box node, except stair rooms, which are a
+ * group node of step boxes; all boxes share a single unit-cube geometry and differ only by node
+ * translation/scale and material.
  */
-import { ROOM_TYPES, type Building, type RoomType } from "./schema.js";
+import { ROOM_TYPES, type Building, type Room, type RoomType } from "./schema.js";
 
 export function exportBuildingJson(building: Building): string {
   return JSON.stringify(building, null, 2);
@@ -34,7 +35,7 @@ export function floorElevations(building: Building): Map<number, number> {
 /** Low-saturation white-model colours per room type (linear RGB). */
 export const ROOM_COLORS: Record<RoomType, [number, number, number]> = {
   lobby: [0.93, 0.9, 0.84], office: [0.88, 0.9, 0.93], meeting: [0.86, 0.91, 0.88],
-  corridor: [0.92, 0.92, 0.92], atrium: [0.95, 0.93, 0.87], studio: [0.9, 0.87, 0.92],
+  corridor: [0.92, 0.92, 0.92], stair: [0.8, 0.82, 0.86], atrium: [0.95, 0.93, 0.87], studio: [0.9, 0.87, 0.92],
   restroom: [0.85, 0.9, 0.92], utility: [0.84, 0.84, 0.84], courtyard: [0.86, 0.92, 0.84],
   other: [0.9, 0.9, 0.9],
 };
@@ -84,6 +85,44 @@ export interface GltfDocument {
   extras?: Record<string, unknown>;
 }
 
+export interface StairStep { x: number; y: number; w: number; d: number; top: number; }
+
+/**
+ * Solid step blocks for a stair room (plan metres, top = height above the floor). Runs along the
+ * room's long side; a room at least 2.2 m across gets a dog-leg (two flights and a half landing),
+ * a narrower one a single flight. With hasLift a 2 m bay at the far end is left for the shaft
+ * when the room is long enough. Shared by the glTF export and the 3D viewer.
+ */
+export function stairSteps(
+  rm: Pick<Room, "x" | "y" | "width" | "depth" | "hasLift">,
+  storeyHeight: number,
+  /** Whether the lift bay fits; defaults to the long side being at least 5 m (callers passing an inner rect pass the full room's answer). */
+  liftFits?: boolean,
+): StairStep[] {
+  const alongX = rm.width >= rm.depth;
+  const len = alongX ? rm.width : rm.depth, across = alongX ? rm.depth : rm.width;
+  const lift = rm.hasLift && (liftFits ?? len >= 5) ? 2 : 0;
+  const run = len - lift;
+  const risers = Math.max(2, Math.ceil(storeyHeight / 0.175));
+  const rise = storeyHeight / risers;
+  const out: StairStep[] = [];
+  const put = (u: number, v: number, du: number, dv: number, top: number) => out.push(alongX
+    ? { x: rm.x + u, y: rm.y + v, w: du, d: dv, top }
+    : { x: rm.x + v, y: rm.y + u, w: dv, d: du, top });
+  if (across >= 2.2) {
+    const flight = Math.floor(risers / 2), landing = Math.min(1.2, run * 0.3);
+    const tread = (run - landing) / flight, half = across / 2;
+    for (let i = 0; i < flight; i++) put(i * tread, 0, tread, half, (i + 1) * rise);
+    put(run - landing, 0, landing, across, (flight + 1) * rise);
+    for (let i = 0; i < risers - flight - 1; i++) put(run - landing - (i + 1) * tread, half, tread, half, (flight + 2 + i) * rise);
+  } else {
+    const tread = run / risers;
+    for (let i = 0; i < risers; i++) put(i * tread, 0, tread, across, (i + 1) * rise);
+  }
+  return out.map((st) => ({ x: R(st.x), y: R(st.y), w: R(st.w), d: R(st.d), top: R(st.top) }));
+}
+const R = (n: number) => Math.round(n * 1e6) / 1e6;
+
 /** Build the glTF document. Rooms with a non-positive size cannot be drawn and are listed in extras.skippedRoomIds. */
 export function buildGltf(building: Building): GltfDocument {
   const cube = unitCube();
@@ -116,6 +155,16 @@ export function buildGltf(building: Building): GltfDocument {
     for (const rm of f.rooms) {
       if (!(rm.width > 0 && rm.depth > 0)) { skipped.push(rm.id); continue; }
       floorNode.children.push(nodes.length);
+      const extras = { roomId: rm.id, roomName: rm.name, type: rm.type, floorLevel: f.level, x: rm.x, y: rm.y, width: rm.width, depth: rm.depth };
+      if (rm.type === "stair") {
+        const steps = stairSteps(rm, h);
+        nodes.push({ name: rm.id, children: steps.map((_, i) => nodes.length + 1 + i), translation: [0, base, 0], extras });
+        for (const [i, st] of steps.entries()) nodes.push({
+          name: `${rm.id}-step-${i + 1}`, mesh: ROOM_TYPES.indexOf("stair"),
+          translation: [st.x + st.w / 2, st.top / 2, -(st.y + st.d / 2)], scale: [st.w, st.top, st.d],
+        });
+        continue;
+      }
       nodes.push({
         name: rm.id,
         mesh: ROOM_TYPES.indexOf(rm.type),

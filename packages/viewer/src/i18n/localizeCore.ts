@@ -40,7 +40,7 @@ function isWall(s: string): s is Wall {
 function roomTypeLabel(raw: string, locale: Exclude<Locale, "en">): string {
   const dict = MESSAGES[locale];
   const known: readonly string[] = [
-    "lobby", "office", "meeting", "corridor", "atrium",
+    "lobby", "office", "meeting", "corridor", "stair", "atrium",
     "studio", "restroom", "utility", "courtyard", "other",
   ];
   return known.includes(raw) ? dict.roomType(raw as RoomType) : raw;
@@ -223,6 +223,60 @@ export function localizeIssueMessage(issue: ValidationIssue, locale: Locale): st
       }
       return msg;
     }
+
+    case "STAIR_MISSING": {
+      const m = msg.match(/^Floor (-?\d+) has rooms but no stair room \(type "stair"\), so it cannot be reached from the other (\d+) storey\(s\)\.$/);
+      if (m) {
+        return cn
+          ? `第 ${m[1]} 层有房间但没有楼梯间（类型 stair），其余 ${m[2]} 层上不来也下不去。`
+          : `第 ${m[1]} 層有房間但沒有樓梯間（類型 stair），其餘 ${m[2]} 層上不來也下不去。`;
+      }
+      return msg;
+    }
+
+    case "STAIR_MISALIGNED": {
+      const m = msg.match(/^No stair on floor (-?\d+) sits over a stair on floor (-?\d+); a stair has to land inside the stair below it\.$/);
+      if (m) {
+        return cn
+          ? `第 ${m[1]} 层没有一部楼梯压在第 ${m[2]} 层的楼梯上方；楼梯要落在下层楼梯间里。`
+          : `第 ${m[1]} 層沒有一座樓梯疊在第 ${m[2]} 層的樓梯上方；樓梯要落在下層樓梯間內。`;
+      }
+      return msg;
+    }
+
+    case "SINGLE_STAIR_LARGE_FLOOR": {
+      let m = msg.match(/^Floor (-?\d+) has only one stair in a (\d+)-storey building; buildings over (\d+) storeys usually need two escape stairs\.$/);
+      if (m) {
+        return cn
+          ? `第 ${m[1]} 层在 ${m[2]} 层的建筑里只有一部楼梯；超过 ${m[3]} 层的建筑通常需要两部疏散楼梯。`
+          : `第 ${m[1]} 層在 ${m[2]} 層的建築裡只有一座樓梯；超過 ${m[3]} 層的建築通常需要兩座疏散樓梯。`;
+      }
+      m = msg.match(/^Floor (-?\d+) has ([\d.]+) m2 of rooms and only one stair; above about (\d+) m2 a storey usually needs two escape stairs\.$/);
+      if (m) {
+        return cn
+          ? `第 ${m[1]} 层房间面积 ${m[2]} ㎡，只有一部楼梯；每层超过约 ${m[3]} ㎡ 通常需要两部疏散楼梯。`
+          : `第 ${m[1]} 層房間面積 ${m[2]} ㎡，只有一座樓梯；每層超過約 ${m[3]} ㎡ 通常需要兩座疏散樓梯。`;
+      }
+      return msg;
+    }
+
+    case "NO_DOOR_PATH": {
+      let m = msg.match(/^Floor (-?\d+) is the entry floor but no door opens to the outside, so the building cannot be entered\.$/);
+      if (m) {
+        return cn
+          ? `第 ${m[1]} 层是入口层，但没有一扇门通向室外，进不了楼。`
+          : `第 ${m[1]} 層是入口層，但沒有一扇門通往室外，進不了樓。`;
+      }
+      m = msg.match(/^On floor (-?\d+), (.+) cannot be reached through doors from (an outside door|a stair)\.$/);
+      if (m) {
+        const ids = m[2]!.replace(/"([^"]+)"/g, "「$1」").replace(/, /g, "、");
+        const from = m[3] === "a stair" ? (cn ? "楼梯" : "樓梯") : (cn ? "外门" : "外門");
+        return cn
+          ? `第 ${m[1]} 层的 ${ids} 从${from}经过门走不到。`
+          : `第 ${m[1]} 層的 ${ids} 從${from}經過門走不到。`;
+      }
+      return msg;
+    }
   }
   return msg;
 }
@@ -321,6 +375,49 @@ export function localizeIssueSuggestion(issue: ValidationIssue, locale: Locale):
         return cn
           ? "仅作提示（不阻断校验）：若需房间相互连通，可添加走廊或移动房间使其相邻接。"
           : "僅作提示（不阻斷校驗）：若需房間相互連通，可新增走廊或移動房間使其相鄰接。";
+      }
+      return sug;
+    }
+
+    case "STAIR_MISSING": {
+      const m = sug.match(/^add_room: put a room of type "stair" on floor (-?\d+), stacked over the stair of the floor below or above\.$/);
+      if (m) {
+        return cn
+          ? `add_room：在第 ${m[1]} 层加一个类型为 stair 的房间，和上下层的楼梯间对齐叠放。`
+          : `add_room：在第 ${m[1]} 層加一個類型為 stair 的房間，與上下層的樓梯間對齊疊放。`;
+      }
+      return sug;
+    }
+
+    case "STAIR_MISALIGNED": {
+      const m = sug.match(/^modify_room: move a stair on floor (-?\d+) so its rectangle overlaps one on floor (-?\d+) \(same x\/y is simplest\)\.$/);
+      if (m) {
+        return cn
+          ? `modify_room：移动第 ${m[1]} 层的楼梯，让它和第 ${m[2]} 层的楼梯有重叠（x/y 相同最简单）。`
+          : `modify_room：移動第 ${m[1]} 層的樓梯，讓它與第 ${m[2]} 層的樓梯有重疊（x/y 相同最簡單）。`;
+      }
+      return sug;
+    }
+
+    case "SINGLE_STAIR_LARGE_FLOOR": {
+      if (sug.startsWith("Hint only (not a code check):")) {
+        return cn
+          ? "仅作提示（不是规范校核）：每层再加一部楼梯，最好离第一部远一些；或以当地消防规范为准。"
+          : "僅作提示（不是規範校核）：每層再加一座樓梯，最好離第一座遠一些；或以當地消防規範為準。";
+      }
+      return sug;
+    }
+
+    case "NO_DOOR_PATH": {
+      if (sug.startsWith("modify_room: add a door on an outer wall")) {
+        return cn
+          ? "modify_room：在大堂或入口房间的外墙（背后没有房间的墙）上开一扇门。"
+          : "modify_room：在大廳或入口房間的外牆（背後沒有房間的牆）上開一扇門。";
+      }
+      if (sug.startsWith("modify_room: add a door between each of these rooms")) {
+        return cn
+          ? "modify_room：给这些房间各开一扇门，通向能走到的房间或走廊（共用墙任一侧开门即可）。"
+          : "modify_room：給這些房間各開一扇門，通往走得到的房間或走廊（共用牆任一側開門即可）。";
       }
       return sug;
     }

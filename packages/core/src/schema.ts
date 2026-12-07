@@ -17,7 +17,7 @@
 import { z } from "zod";
 
 export const ROOM_TYPES = [
-  "lobby", "office", "meeting", "corridor", "atrium",
+  "lobby", "office", "meeting", "corridor", "stair", "atrium",
   "studio", "restroom", "utility", "courtyard", "other",
 ] as const;
 export const WALLS = ["north", "south", "east", "west"] as const;
@@ -51,6 +51,8 @@ export const RoomSchema = z.object({
   width: finite,
   depth: finite,
   openings: z.array(OpeningSchema).max(64).optional(),
+  /** Stair rooms only: the stair core also holds a lift shaft. Ignored for other room types. */
+  hasLift: z.boolean().optional(),
 }).strict();
 
 export const FloorSchema = z.object({

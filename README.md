@@ -46,7 +46,7 @@ Arch Agent Studio takes the opposite approach.
         ▼
  packages/mcp-server ──────► packages/core
    10 modeling tools           building model, operations,
-   read-only preview bridge    6 validation rules, glTF export, session trace
+   read-only preview bridge    10 validation checks, glTF export, session trace
         │  HTTP GET + WebSocket (read-only, loopback by default)
         ▼
  packages/viewer
@@ -67,7 +67,7 @@ Arch Agent Studio takes the opposite approach.
 | `export_scene` | Export the model (JSON), a glTF 2.0 white model, or the session replay |
 | `get_preview_info` | Where the preview is listening and how it is protected |
 
-**6 deterministic geometry rules**
+**10 deterministic checks** (5 errors, 5 warnings)
 
 | Code | Severity | Meaning |
 |---|---|---|
@@ -77,6 +77,13 @@ Arch Agent Studio takes the opposite approach.
 | `OPENING_OUT_OF_WALL` | error | A door or window does not fit on its wall, or overlaps another opening |
 | `DUPLICATE_ID` | error | Two rooms share an id (also: duplicate floor levels, duplicate opening ids in a room) |
 | `DISCONNECTED_FLOOR_HINT` | warning | Some rooms on a floor are not connected to the floor's main group of rooms (a hint, never blocking) |
+| `STAIR_MISSING` | warning | A storey of a multi-storey building has no room of type `stair` |
+| `STAIR_MISALIGNED` | warning | No stair on a floor overlaps a stair on the floor below, so the flights do not stack |
+| `SINGLE_STAIR_LARGE_FLOOR` | warning | Only one stair on a storey of more than about 200 m² of rooms, or in a building over 3 storeys (a common rule of thumb, not a code check) |
+| `NO_DOOR_PATH` | warning | Rooms that cannot be reached through doors from an outside door (entry floor) or a stair; floors without any door are skipped |
+
+Stair rooms (`type: "stair"`, optional `hasLift`) are drawn and exported with step blocks (decorative, not a designed flight): a dog-leg
+with a half landing when the room is at least 2.2 m across, otherwise a single flight.
 
 **Viewer**
 
@@ -108,7 +115,7 @@ Arch Agent Studio takes the opposite approach.
 - **Static Replay** mode is the same front-end built as a plain static site (relative paths, no
   server), with play, step and timeline controls. It is always labelled `Static Replay Demo`.
 
-**Export**: standard glTF 2.0 (one box per room, Y-up, metres) and the building as JSON.
+**Export**: standard glTF 2.0 (one box per room, stair rooms as step blocks, Y-up, metres) and the building as JSON.
 
 ## Screenshots
 
@@ -196,10 +203,13 @@ so its defaults are conservative.
 
 ## Limitations and non-goals
 
-- **Geometry checks only.** The validator checks rectangles against rectangles. It is not a
-  building-code, fire-safety or accessibility review and makes no such claim.
+- **Geometry checks and rules of thumb only.** The validator checks rectangles against rectangles,
+  plus stair and door-path warnings based on common rules of thumb. It is not a building-code,
+  fire-safety or accessibility review and makes no such claim; travel distances, stair widths and
+  escape routes are not checked.
 - **Not BIM.** Rooms are axis-aligned boxes with doors and windows as marks on walls. There is no
-  IFC import or export, no walls with thickness, no stairs, structure or services.
+  IFC import or export, no walls with thickness, structure or services. Stairs are rooms of type
+  `stair` filled with step blocks, not designed flights.
 - **Runtime.** Everything here has been run on Bun 1.4.4. Node.js/npm has not been tested yet.
 - **One harness verified.** See the matrix above.
 - **No chat UI, no model proxy, no key management, no usage dashboard.** Those belong to the

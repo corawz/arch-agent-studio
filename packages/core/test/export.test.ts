@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRoom, base64Encode, buildGltf, exportBuildingJson, exportGltf, floorElevations, parseBuilding, upsertFloor, ROOM_TYPES } from "../src/index.js";
+import { addRoom, addRoomsBatch, base64Encode, buildGltf, createBuilding, exportBuildingJson, exportGltf, floorElevations, parseBuilding, stairSteps, upsertFloor, ROOM_TYPES } from "../src/index.js";
 import { building, room } from "./helpers.js";
 
 function decode(uri: string): Uint8Array {
@@ -84,5 +84,32 @@ describe("export", () => {
     const g = buildGltf(building());
     expect(g.nodes).toHaveLength(2);
     expect((g.nodes[1] as any).children).toBeUndefined();
+  });
+});
+
+describe("stair rooms", () => {
+  it("stairSteps climbs exactly one storey inside the room, dog-leg when wide enough", () => {
+    const rm = { x: 2, y: 3, width: 5, depth: 3 };
+    const steps = stairSteps(rm, 3.5);
+    expect(Math.max(...steps.map((s) => s.top))).toBeCloseTo(3.5, 6);
+    expect(steps.length).toBe(Math.ceil(3.5 / 0.175));
+    for (const s of steps) {
+      expect(s.x).toBeGreaterThanOrEqual(2 - 1e-6); expect(s.x + s.w).toBeLessThanOrEqual(7 + 1e-6);
+      expect(s.y).toBeGreaterThanOrEqual(3 - 1e-6); expect(s.y + s.d).toBeLessThanOrEqual(6 + 1e-6);
+    }
+    expect(new Set(steps.map((s) => s.y)).size).toBeGreaterThan(1); // two flights side by side
+    expect(new Set(stairSteps({ x: 0, y: 0, width: 5, depth: 1.5 }, 3).map((s) => s.y)).size).toBe(1);
+  });
+  it("leaves a 2 m lift bay at the far end when hasLift", () => {
+    const steps = stairSteps({ x: 0, y: 0, width: 6, depth: 3, hasLift: true }, 3);
+    expect(Math.max(...steps.map((s) => s.x + s.w))).toBeCloseTo(4, 6);
+  });
+  it("exports a stair room as a group of step boxes", () => {
+    const b = addRoomsBatch(createBuilding({ name: "S", width: 10, depth: 10, floorsCount: 1 }), 0,
+      [{ id: "st", name: "Stair", type: "stair", x: 0, y: 0, width: 5, depth: 3 }]);
+    const doc = buildGltf(b);
+    const node = doc.nodes.find((n) => n.name === "st") as { children: number[]; mesh?: number };
+    expect(node.mesh).toBeUndefined();
+    expect(node.children.length).toBe(stairSteps({ x: 0, y: 0, width: 5, depth: 3 }, b.floorHeight).length);
   });
 });

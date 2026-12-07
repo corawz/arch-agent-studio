@@ -86,6 +86,10 @@ describe("i18n dictionaries completeness", () => {
     "OPENING_OUT_OF_WALL",
     "DUPLICATE_ID",
     "DISCONNECTED_FLOOR_HINT",
+    "STAIR_MISSING",
+    "STAIR_MISALIGNED",
+    "SINGLE_STAIR_LARGE_FLOOR",
+    "NO_DOOR_PATH",
   ];
   const recordingIds = [
     "sydney-corner-cafe",

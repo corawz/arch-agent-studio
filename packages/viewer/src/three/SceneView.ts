@@ -4,6 +4,7 @@
  * Owns the renderer, camera, controls, and procedural textures; read-only by construction.
  */
 import * as THREE from "three";
+import { stairSteps } from "@arch-agent-studio/core";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { FurnitureName, SurfaceName, TerraceName } from "./furnitureAssets.js";
 import { gridCellFor, type OpeningMark, type RoomBox, type SceneModel, type Vec3 } from "../model/sceneModel.js";
@@ -218,6 +219,57 @@ function useWorldUv(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial
   };
   mat.customProgramCacheKey = () => "world-uv";
   return mat;
+}
+
+/** `uRevealY` while nothing is revealing: every surface shows its final material. */
+const GOLD_REVEAL_OFF = 1e6;
+/** Half-width in metres of the glowing gold line; above it the surface is still plaster. */
+const GOLD_BAND = 0.5;
+/** How long the gold flow takes to climb from under the plinth to over the ridge. */
+const GOLD_REVEAL_MS = 2000;
+/** The plaster the maquette wears before its materials arrive. */
+const GOLD_PLASTER_RGB = "vec3(0.901, 0.885, 0.855)";
+
+/** Chain a "gold flow" reveal pass onto a standard material: above the shared `uRevealY` the surface reads as
+ *  flat plaster, within `GOLD_BAND` of it a gold rim glows, below it the real material shows. All materials
+ *  share one uniform object, so moving the line once moves it everywhere. Idempotent per material, and a
+ *  no-op in the shader while the line sits at `GOLD_REVEAL_OFF`. */
+const goldRevealed = new WeakSet<THREE.Material>();
+
+function withGoldReveal(mat: THREE.Material, uniform: { value: number }): void {
+  if (goldRevealed.has(mat)) return;
+  goldRevealed.add(mat);
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.onBeforeCompile = (sh, renderer) => {
+    prevCompile.call(mat, sh, renderer);
+    sh.uniforms.uRevealY = uniform as THREE.IUniform<number>;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vGoldWPos;")
+      .replace("#include <project_vertex>", `#include <project_vertex>
+#ifdef USE_INSTANCING
+  vGoldWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+#else
+  vGoldWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vGoldWPos;\nuniform float uRevealY;")
+      .replace("#include <dithering_fragment>", `#include <dithering_fragment>
+  {
+    float goldEdge = vGoldWPos.y - uRevealY;
+    float goldBand = ${GOLD_BAND.toFixed(3)};
+    if (goldEdge > -goldBand) {
+      float t = clamp(goldEdge / goldBand, -1.0, 2.0);
+      // Keep the shading: a cast plaster model still has light and shadow on it, it just lost its colours.
+      float goldLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      vec3 goldPlaster = ${GOLD_PLASTER_RGB} * clamp(0.72 + 0.45 * goldLum, 0.5, 1.12);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, goldPlaster, smoothstep(-1.0, 0.65, t));
+      gl_FragColor.rgb += vec3(1.0, 0.74, 0.3) * max(0.0, 1.0 - abs(t)) * 1.5;
+    }
+  }`);
+  };
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ""}|gold`;
+  mat.needsUpdate = true;
 }
 
 function createWoodTexture(): THREE.CanvasTexture | null {
@@ -489,6 +541,12 @@ export class SceneView {
   private disposed = false;
   private down: { x: number; y: number; id: number } | null = null;
   private pointers = new Set<number>();
+  /** Shared by every material's gold-reveal pass: the world Y the gold line has climbed to. */
+  private readonly revealU = { value: GOLD_REVEAL_OFF };
+  private reveal: { start: number | null; from: number; to: number } | null = null;
+  private revealPlayed = false;
+  /** Set once the lazy material/model load has settled (either way), so the plaster hold can end. */
+  private furnReady = false;
   private flight: { from: { pos: THREE.Vector3; target: THREE.Vector3 }; to: { pos: THREE.Vector3; target: THREE.Vector3 }; start: number; ms: number } | null = null;
 
   /** Throws if WebGL is not available; the caller shows a fallback. */
@@ -844,7 +902,50 @@ export class SceneView {
       for (const box of model.rooms) this.addRoomBlocks(box);
     }
     this.placeLights(model);
+    this.applyGoldReveal();
+    // Materials still in flight: hold every surface in plaster (the line sits above the scene) so the gold can
+    // wash down over a white maquette instead of over an already-coloured one.
+    if (!this.revealPlayed && !this.reducedMotion && this.style === "studio" && this.furnLoad && !this.furnReady) this.revealU.value = -GOLD_REVEAL_OFF;
+    else if (!this.revealPlayed && !this.reveal) this.revealU.value = GOLD_REVEAL_OFF;
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Give every standard material now in the scene the reveal pass. Called at the end of each rebuild, because
+   *  `clearContent` disposes the per-rebuild materials; model-asset materials keep theirs. */
+  private applyGoldReveal(): void {
+    this.content.traverse((o) => {
+      const mats = (o as THREE.Mesh).material;
+      if (!mats) return;
+      for (const m of Array.isArray(mats) ? mats : [mats]) {
+        const lit = m as Partial<THREE.MeshStandardMaterial & THREE.MeshPhongMaterial & THREE.MeshLambertMaterial>;
+        if (lit.isMeshStandardMaterial || lit.isMeshPhongMaterial || lit.isMeshLambertMaterial) withGoldReveal(m, this.revealU);
+      }
+    });
+  }
+
+  /** End the plaster hold exactly once, whichever way the lazy load ended: play the flow if this scene is
+   *  eligible, and otherwise put the line back out of the way so nothing stays white. */
+  private settleReveal(): void {
+    this.startGoldReveal();
+    if (!this.reveal) this.revealU.value = GOLD_REVEAL_OFF;
+  }
+
+  /** Play the gold flow once: the first time the real materials land, let them wash up over the plaster instead
+   *  of popping in. Skipped for reduced motion, for the plain block style, and on later rebuilds (floor
+   *  toggles, trees arriving, edits). */
+  private startGoldReveal(): void {
+    if (this.revealPlayed || this.reducedMotion || this.style !== "studio" || !this.model) return;
+    this.revealPlayed = true;
+    const box = new THREE.Box3().setFromObject(this.content);
+    if (box.isEmpty()) {
+      this.revealU.value = GOLD_REVEAL_OFF; // nothing to sweep: never leave the plaster hold on
+      return;
+    }
+    // `start` is stamped on the first frame that actually renders, not here: the rebuild that just ran still has
+    // textures to upload and programs to compile, and that stall would eat a chunk of the sweep.
+    this.reveal = { start: null, from: box.min.y - GOLD_BAND, to: box.max.y + GOLD_BAND };
+    this.revealU.value = this.reveal.from;
+    this.dirty = true;
   }
 
   // ---------------------------------------------------------------- ground & plinth
@@ -1493,7 +1594,7 @@ export class SceneView {
     wallRun("east", cz - d / 2 + T, cz + d / 2 - T, cx + w / 2 - T / 2);
 
     // Warm interior floor that glows faintly through the glazing
-    const stone = box.type === "lobby" || box.type === "corridor" || box.type === "utility";
+    const stone = box.type === "lobby" || box.type === "corridor" || box.type === "stair" || box.type === "utility";
     const floorMat = (box.type === "restroom" ? pal.smallTileFloorMat : stone ? pal.stoneFloorMat : pal.parquetFloorMat)
       ?? pal.interiorFloorMat;
     piece(cx, yb + 0.01, cz, w - T * 2, 0.02, d - T * 2, floorMat, false);
@@ -1557,6 +1658,7 @@ export class SceneView {
    * skipped in rooms too small to hold it. It is not part of the building data and is never validated.
    */
   private addMiniFurniture(box: RoomBox, pal: StudioPalette): void {
+    if (box.type === "stair") { this.addStairSteps(box, pal); return; }
     this.ensureFurniture();
     const [cx, cy, cz] = box.center;
     const [w, h, d] = box.size;
@@ -1794,6 +1896,52 @@ export class SceneView {
         this.content.add(inst);
       }
     }
+  }
+
+  /**
+   * Stair rooms: the same step blocks the glTF export writes (core `stairSteps`), climbing the drawn storey
+   * inside the walls, plus a glass shaft in the lift bay when the room has one. Decorative like the furniture.
+   */
+  private addStairSteps(box: RoomBox, pal: StudioPalette): void {
+    if (box.degenerate) return;
+    const [, cy, cz] = box.center;
+    const [w, h, d] = box.size;
+    const floorY = cy - h / 2;
+    const inner = { x: box.x + WALL_T, y: -cz - d / 2 + WALL_T, width: w - WALL_T * 2, depth: d - WALL_T * 2, hasLift: box.hasLift };
+    if (inner.width < 0.6 || inner.depth < 0.6 || h < 1.6) return;
+    // The lift bay follows the full room (as in the glTF export), not the inner rect.
+    const liftFits = Math.max(w, d) >= 5;
+    const steps = stairSteps(inner, h, liftFits);
+    const mat = pal.stoneFloorMat ?? pal.furnGreyMat;
+    const inst = new THREE.InstancedMesh(this.unitBox, mat, steps.length);
+    const o = new THREE.Object3D();
+    steps.forEach((st, i) => {
+      // plan y runs to scene -z
+      o.position.set(st.x + st.w / 2, floorY + st.top / 2, -(st.y + st.d / 2));
+      o.scale.set(st.w, st.top, st.d);
+      o.updateMatrix();
+      inst.setMatrixAt(i, o.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    this.content.add(inst);
+    if (!box.hasLift) return;
+    // The bay stairSteps left free at the far end of the long side.
+    const alongX = inner.width >= inner.depth;
+    const len = alongX ? inner.width : inner.depth;
+    if (!liftFits) return;
+    const shaft = new THREE.Mesh(this.unitBox, pal.glassMat);
+    const bay = 2 - 0.1;
+    if (alongX) {
+      shaft.position.set(inner.x + len - bay / 2 - 0.05, floorY + h / 2, -(inner.y + inner.depth / 2));
+      shaft.scale.set(bay, h, inner.depth - 0.1);
+    } else {
+      shaft.position.set(inner.x + inner.width / 2, floorY + h / 2, -(inner.y + len - bay / 2 - 0.05));
+      shaft.scale.set(inner.width - 0.1, h, bay);
+    }
+    this.content.add(shaft);
   }
 
   private addCourtyardStudio(box: RoomBox, selected: boolean, pal: StudioPalette): void {
@@ -2743,11 +2891,22 @@ export class SceneView {
         this.bushes = bus;
         for (const [name, a] of tes) this.terrace[name] = a;
         for (const [name, t] of surfaces) this.surfTex[name] = t;
+        this.furnReady = true;
         if (this.model && this.style === "studio") this.rebuild();
+        this.settleReveal();
       })
       .catch((err) => {
         console.warn("maquette furniture unavailable, keeping box furniture", err);
+        this.furnReady = true;
+        this.settleReveal();
       });
+    // A request that never settles would otherwise keep the whole maquette plaster for ever: give up the hold
+    // after 8 s and show what we have. A late success still rebuilds; `revealPlayed` keeps it from replaying.
+    window.setTimeout(() => {
+      if (this.disposed || this.furnReady) return;
+      this.furnReady = true;
+      this.settleReveal();
+    }, 8000);
   }
 
   /** Lazy-load ez-tree (≈4 MB with embedded bark/leaf textures) only when a studio scene first needs trees,
@@ -2955,6 +3114,17 @@ export class SceneView {
       this.camera.position.lerpVectors(this.flight.from.pos, this.flight.to.pos, e);
       this.controls.target.lerpVectors(this.flight.from.target, this.flight.to.target, e);
       if (t >= 1) this.flight = null;
+      this.dirty = true;
+    }
+    if (this.reveal) {
+      this.reveal.start ??= now;
+      const t = Math.min((now - this.reveal.start) / GOLD_REVEAL_MS, 1);
+      const e = 1 - Math.pow(1 - t, 2); // fast off the deck, easing as it crests the ridge
+      this.revealU.value = this.reveal.from + (this.reveal.to - this.reveal.from) * e;
+      if (t >= 1) {
+        this.reveal = null;
+        this.revealU.value = GOLD_REVEAL_OFF;
+      }
       this.dirty = true;
     }
     if (this.pulsing.length && !this.reducedMotion && now - this.lastPulse >= 50) {

@@ -104,6 +104,7 @@ export function createPresetSession(): ModelingSession {
       openings: [
         { id: "s-door", kind: "door", wall: "south", offset: 1.5, width: 1.8, height: 2.4 },
         { id: "w-win", kind: "window", wall: "west", offset: 1.2, width: 3.2, height: 2.0 },
+        { id: "e-door", kind: "door", wall: "east", offset: 2, width: 1.2, height: 2.1 },
       ],
     },
     {
@@ -123,7 +124,7 @@ export function createPresetSession(): ModelingSession {
     {
       id: "f1-corridor",
       name: "Stair Corridor",
-      type: "corridor",
+      type: "stair",
       x: 0,
       y: 6,
       width: 5,
@@ -170,6 +171,7 @@ export function createPresetSession(): ModelingSession {
       openings: [
         { id: "s-win", kind: "window", wall: "south", offset: 1.2, width: 4.2, height: 1.8 },
         { id: "w-win", kind: "window", wall: "west", offset: 1.2, width: 3.2, height: 1.8 },
+        { id: "n-door", kind: "door", wall: "north", offset: 4.5, width: 1.0, height: 2.1 },
       ],
     },
     {
@@ -188,7 +190,7 @@ export function createPresetSession(): ModelingSession {
     {
       id: "f2-corridor",
       name: "Upper Landing",
-      type: "corridor",
+      type: "stair",
       x: 0,
       y: 6,
       width: 7,
@@ -230,6 +232,7 @@ export function createSessionFromBuilding(building: Building): ModelingSession {
         y: r.y,
         width: r.width,
         depth: r.depth,
+        ...(r.hasLift !== undefined ? { hasLift: r.hasLift } : {}),
         ...(r.openings && r.openings.length > 0
           ? { openings: r.openings.map((o) => ({ ...o })) }
           : {}),

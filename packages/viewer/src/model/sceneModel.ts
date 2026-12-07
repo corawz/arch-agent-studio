@@ -46,6 +46,8 @@ export interface RoomBox {
   warning: boolean;
   /** Drawn at a nominal size because the stored size is not positive. */
   degenerate: boolean;
+  /** Stair rooms only: a lift shaft shares the stair core. */
+  hasLift?: boolean;
   openings: OpeningMark[];
 }
 
@@ -176,6 +178,7 @@ export function buildSceneModel(building: Building | null, validation: Validatio
         size: [w, boxHeight, d],
         color: ROOM_COLORS[r.type] ?? ROOM_COLORS.other,
         error: errors.has(r.id), warning: warnings.has(r.id), degenerate,
+        ...(r.type === "stair" && r.hasLift ? { hasLift: true } : {}),
         openings: degenerate ? [] : (r.openings ?? []).map((o) => openingMark(r, o, base, boxHeight, bad.has(o.id))),
       });
     }

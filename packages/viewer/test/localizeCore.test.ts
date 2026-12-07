@@ -105,7 +105,7 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
     }
   });
 
-  it("translates all 6 issue codes accurately into zh-CN and zh-TW preserving room ids and numbers", () => {
+  it("translates the original 6 issue codes (plus the stair/door ones this building trips) accurately into zh-CN and zh-TW preserving room ids and numbers", () => {
     const codes = new Set(report.issues.map((i) => i.code));
     expect(codes).toEqual(
       new Set([
@@ -115,6 +115,8 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
         "OPENING_OUT_OF_WALL",
         "DUPLICATE_ID",
         "DISCONNECTED_FLOOR_HINT",
+        "STAIR_MISSING",
+        "NO_DOOR_PATH",
       ]),
     );
 
@@ -198,6 +200,66 @@ describe("localizeCore — step summaries & real recordings", () => {
         expect(cn, `${file} step ${step.stepIndex} zh-CN`).not.toBe(step.summary);
         expect(tw, `${file} step ${step.stepIndex} zh-TW`).not.toBe(step.summary);
       }
+    }
+  });
+});
+
+describe("localizeCore — stair and door-path warnings (P1-1)", () => {
+  const room = (id: string, type: string, x: number, y: number, width: number, depth: number, openings: unknown[] = []) =>
+    ({ id, name: id, type, x, y, width, depth, openings }) as Building["floors"][number]["rooms"][number];
+  const b: Building = {
+    id: "stairs",
+    name: "Stairs",
+    footprint: { width: 30, depth: 20 },
+    floorHeight: 3.2,
+    floors: [
+      { level: 0, name: "1F", rooms: [
+        room("s0", "stair", 0, 0, 3, 6),
+        room("hall", "lobby", 3, 0, 20, 10, [{ id: "d1", kind: "door", wall: "west", offset: 1, width: 1 }, { id: "in", kind: "door", wall: "south", offset: 2, width: 1 }]),
+        room("shut", "office", 23, 0, 4, 4),
+      ] },
+      { level: 1, name: "2F", rooms: [room("s1", "stair", 10, 10, 3, 6), room("up", "office", 13, 10, 4, 4)] },
+      { level: 2, name: "3F", rooms: [room("loft", "studio", 0, 0, 4, 4)] },
+      { level: 3, name: "4F", rooms: [room("roof", "studio", 0, 0, 4, 4)] },
+    ],
+  };
+  const issues = validateBuilding(b).issues.filter((i) =>
+    ["STAIR_MISSING", "STAIR_MISALIGNED", "SINGLE_STAIR_LARGE_FLOOR", "NO_DOOR_PATH"].includes(i.code));
+
+  it("covers all four codes and translates every message and suggestion", () => {
+    expect(new Set(issues.map((i) => i.code))).toEqual(
+      new Set(["STAIR_MISSING", "STAIR_MISALIGNED", "SINGLE_STAIR_LARGE_FLOOR", "NO_DOOR_PATH"]));
+    for (const loc of ["zh-CN", "zh-TW"] as const) {
+      for (const i of issues) {
+        const msg = localizeIssueMessage(i, loc);
+        expect(msg, i.message).not.toBe(i.message);
+        expect(localizeIssueSuggestion(i, loc), i.suggestion).not.toBe(i.suggestion);
+        expect(msg).toContain(`第 ${i.floorLevel} `);
+        if (i.code === "NO_DOOR_PATH") for (const id of i.roomIds) expect(msg).toContain(id);
+      }
+    }
+  });
+
+  it("the entry-floor 'no outside door' and the area-based single-stair messages translate too", () => {
+    const flat: Building = {
+      ...b,
+      floors: [
+        { level: 0, name: "1F", rooms: [room("s0", "stair", 0, 0, 3, 6), room("big", "lobby", 3, 0, 20, 12, [{ id: "d", kind: "door", wall: "west", offset: 7, width: 1 }, { id: "to-s0", kind: "door", wall: "west", offset: 2, width: 1 }])] },
+        { level: 1, name: "2F", rooms: [room("s1", "stair", 0, 0, 3, 6)] },
+      ],
+    };
+    // one storey, only an inside door: nothing opens to the outside
+    const closed: Building = {
+      ...b,
+      floors: [{ level: 0, name: "1F", rooms: [room("a", "lobby", 0, 0, 4, 4, [{ id: "d", kind: "door", wall: "east", offset: 1, width: 1 }]), room("c", "office", 4, 0, 4, 4)] }],
+    };
+    const got = [...validateBuilding(flat).issues, ...validateBuilding(closed).issues]
+      .filter((i) => i.code === "SINGLE_STAIR_LARGE_FLOOR" || i.code === "NO_DOOR_PATH");
+    expect(got.map((i) => i.code).sort()).toEqual(["NO_DOOR_PATH", "SINGLE_STAIR_LARGE_FLOOR"]);
+    expect(got.find((i) => i.code === "NO_DOOR_PATH")!.details).toEqual({ entrances: [] });
+    for (const i of got) {
+      expect(localizeIssueMessage(i, "zh-CN")).not.toBe(i.message);
+      expect(localizeIssueMessage(i, "zh-TW")).not.toBe(i.message);
     }
   });
 });

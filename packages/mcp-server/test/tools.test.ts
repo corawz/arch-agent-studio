@@ -73,7 +73,9 @@ describe("MCP tools", () => {
     await call("modify_room", { floorLevel: 0, id: "wc", patch: { width: 2 } });
     const last = await call("modify_room", { floorLevel: 0, id: "lobby", patch: { openings: [{ id: "main", kind: "door", wall: "south", offset: 3, width: 2 }] } });
     expect(last.body.validation).toMatchObject({ valid: true, errorCount: 0 });
-    expect((await call("validate_layout")).body.validation.issues).toEqual([]);
+    // Only the lobby has a door, so the door-path hint (a warning, not an error) lists the other rooms.
+    expect((await call("validate_layout")).body.validation.issues.map((i: any) => [i.code, i.severity, i.roomIds]))
+      .toEqual([["NO_DOOR_PATH", "warning", ["office", "meet", "wc"]]]);
 
     const gltf = await call("export_scene", { format: "gltf", outputPath: "out/studio.gltf" });
     expect(gltf.body).toMatchObject({ ok: true, format: "gltf", path: path.join(exportDir, "out", "studio.gltf") });

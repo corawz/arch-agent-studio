@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { BuildingSchema, validateBuilding } from "@arch-agent-studio/core";
+import { BuildingSchema, validateBuilding, type ValidationReport } from "@arch-agent-studio/core";
 import { parseReplay } from "../src/model/steps.js";
 
 /** The replays shipped with the static site: real recorded sessions, never dev fixtures. */
@@ -10,6 +10,16 @@ const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../replay-p
 const text = (f: string) => readFileSync(path.join(DIR, f), "utf8");
 const IDS = ["sydney-corner-cafe", "urban-courtyard-house", "arch-studio-gallery", "community-library-hub"];
 const BY = "Claude Code + Fable 5.2";
+
+/**
+ * Checks added after the recordings were made (P1-1, stairs and door paths). The recordings are kept
+ * exactly as recorded (D-007), so a fresh validation is compared with these warnings taken out.
+ */
+const LATER_CODES = new Set(["STAIR_MISSING", "STAIR_MISALIGNED", "SINGLE_STAIR_LARGE_FLOOR", "NO_DOOR_PATH"]);
+function asRecorded(r: ValidationReport): ValidationReport {
+  const issues = r.issues.filter((x) => !LATER_CODES.has(x.code));
+  return { ...r, issues, warningCount: issues.filter((x) => x.severity === "warning").length };
+}
 
 describe("bundled replays (real recordings)", () => {
   const index = JSON.parse(text("index.json")) as { note: string; replays: Record<string, unknown>[] };
@@ -40,7 +50,7 @@ describe("bundled replays (real recordings)", () => {
       steps.forEach((s, i) => {
         expect(s.stepIndex, id).toBe(i);
         if (!s.buildingSnapshot) return;
-        expect(validateBuilding(BuildingSchema.parse(s.buildingSnapshot)), `${id} step ${i}`).toEqual(s.validation);
+        expect(asRecorded(validateBuilding(BuildingSchema.parse(s.buildingSnapshot))), `${id} step ${i}`).toEqual(s.validation);
       });
       expect(steps[0]!.toolName).toBe("create_building");
       expect(steps.at(-1)!.validation, id).toMatchObject({ valid: true, errorCount: 0 });

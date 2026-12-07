@@ -53,6 +53,7 @@ const roomShape = {
   width: num().describe("Size along X in metres (min 1.5, corridors 1.2)"),
   depth: num().describe("Size along Y in metres (min 1.5, corridors 1.2)"),
   openings: z.array(OpeningInput).max(64).optional().describe("Doors and windows on this room's walls (kept in the model; not drawn in the glTF export)"),
+  hasLift: z.boolean().optional().describe('Stair rooms only: the stair core also holds a lift shaft (a 2 m bay at the far end when the room long side is at least 5 m)'),
 };
 const floorLevel = z.number().int().describe("Floor level: 0 = ground floor. The floor must exist (create_building or upsert_floor).");
 
@@ -137,8 +138,8 @@ export function createArchServer(options: ArchServerOptions): { server: Server; 
         patch: z.object({
           name: roomShape.name.optional(), type: roomShape.type.optional(),
           x: roomShape.x.optional(), y: roomShape.y.optional(), width: roomShape.width.optional(), depth: roomShape.depth.optional(),
-          openings: roomShape.openings,
-        }).strict().describe("Any of: name, type, x, y, width, depth, openings"),
+          openings: roomShape.openings, hasLift: roomShape.hasLift,
+        }).strict().describe("Any of: name, type, x, y, width, depth, openings, hasLift"),
       }).strict(),
       run: ({ floorLevel: level, id: roomId, patch }) => stepReply(session.modifyRoom(level, roomId, patch)),
     }),
@@ -152,9 +153,12 @@ export function createArchServer(options: ArchServerOptions): { server: Server; 
     def({
       name: "validate_layout", title: "Validate layout",
       description: "Run the deterministic geometry check on the current building. Returns { valid, errorCount, warningCount, issues[] }; each issue has " +
-        "code (OUT_OF_BOUNDS, ROOM_OVERLAP, MIN_DIMENSION, DUPLICATE_ID, OPENING_OUT_OF_WALL; DISCONNECTED_FLOOR_HINT is only a warning), floorLevel " +
+        "code (errors: OUT_OF_BOUNDS, ROOM_OVERLAP, MIN_DIMENSION, DUPLICATE_ID, OPENING_OUT_OF_WALL; warnings: DISCONNECTED_FLOOR_HINT, " +
+        "STAIR_MISSING (a storey of a multi-storey building has no room of type \"stair\"), STAIR_MISALIGNED (stairs on adjacent floors do not overlap), " +
+        "SINGLE_STAIR_LARGE_FLOOR (one stair on a storey over about 200 m2 or in a building over 3 storeys), NO_DOOR_PATH (rooms not reachable through " +
+        "doors from an outside door on the entry floor, or from a stair on upper floors; floors without doors are skipped)), floorLevel " +
         "(null if the issue spans floors), roomIds, a message with exact coordinates, a suggestion and machine-readable details. " +
-        "Geometry only: not a fire-code, structural or regulatory check.",
+        "The stair and door warnings are rules of thumb, not a fire-code, structural or regulatory check.",
       schema: z.object({}).strict(),
       run: () => stepReply(session.validateLayout()),
     }),
@@ -181,7 +185,7 @@ export function createArchServer(options: ArchServerOptions): { server: Server; 
     def({
       name: "export_scene", title: "Export scene",
       description: 'Export the current scene. format "json" = the building model; "replay" = the full session trace for the static replay viewer; ' +
-        '"gltf" = a 3D white model (glTF 2.0 JSON, Y-up, one box per room; openings are not drawn and rooms without a positive size are skipped and listed in skippedRoomIds). ' +
+        '"gltf" = a 3D white model (glTF 2.0 JSON, Y-up, one box per room, stair rooms as a group of step boxes; openings are not drawn and rooms without a positive size are skipped and listed in skippedRoomIds). ' +
         "Without outputPath the content is returned inline (refused above 256 KB: replay and large models need a file). " +
         "With outputPath the file is written inside the server's export directory only, replacing a file of the same name: give a relative path such as \"scene.gltf\" " +
         "(.json for json/replay, .gltf for gltf); absolute paths and \"..\" are refused.",
