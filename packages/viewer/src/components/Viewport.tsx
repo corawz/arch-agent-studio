@@ -343,9 +343,8 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
             onError={() => finishCutscene(true, !sceneReadyRef.current)}
           />
           {!videoReady && (
-            <div className="cutscene-loading" role="status" data-testid="cutscene-loading">
+            <div className="cutscene-loading" role="status" aria-label={t.cutsceneLoading} data-testid="cutscene-loading">
               <span className="cutscene-drop" aria-hidden="true" />
-              <span className="cutscene-loading-text">{t.cutsceneLoading}</span>
             </div>
           )}
           <button

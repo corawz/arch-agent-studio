@@ -388,7 +388,7 @@ const EN: Messages = {
   revealFast: "Fast cache glint",
   revealCutscene: "Cutscene video",
   cutsceneSkip: "Skip",
-  cutsceneLoading: "Preparing scene…",
+  cutsceneLoading: "Loading…",
 
   tokenTitle: "Access token required",
   tokenPromptBeforeCode: "This preview is protected. Enter the access token set on the server (",
@@ -615,7 +615,7 @@ const ZH_CN: Messages = {
   revealFast: "秒开掠光",
   revealCutscene: "过场视频",
   cutsceneSkip: "跳过",
-  cutsceneLoading: "甘露凝聚中…",
+  cutsceneLoading: "加载中…",
 
   tokenTitle: "需要访问口令",
   tokenPromptBeforeCode: "当前预览已启用口令保护，请输入服务端配置的访问口令（",
@@ -774,7 +774,7 @@ const ZH_TW: Messages = {
   revealFast: "秒開掠光",
   revealCutscene: "過場影片",
   cutsceneSkip: "略過",
-  cutsceneLoading: "甘露凝聚中…",
+  cutsceneLoading: "載入中…",
 
   tokenTitle: "需要存取權杖",
   tokenPromptBeforeCode: "此預覽已受權杖保護，請輸入伺服器端設定的存取權杖（",
