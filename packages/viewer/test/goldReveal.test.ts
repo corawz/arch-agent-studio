@@ -365,7 +365,7 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
     makeRoom({ key: "0/cafe", center: [6, 1.5, -5], size: [12, 3, 10] }),
   ]);
 
-  it("mounts cutscene overlay for sydney-corner-cafe, locks controls, shows loading state until ready, and falls back gracefully on video error", async () => {
+  it("mounts cutscene overlay cleanly without loading egg/caption, locks controls, and falls back gracefully on video error", async () => {
     // Keep video buffering until we explicitly fire canPlay (happy-dom's default play() fires playing immediately)
     vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
     const { calls, createView } = makeStubView();
@@ -387,14 +387,13 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
     );
 
     await waitFor(() => expect(screen.getByTestId("cutscene-layer")).toBeTruthy());
-    expect(screen.getByTestId("cutscene-loading")).toBeTruthy();
+    expect(screen.queryByTestId("cutscene-loading")).toBeNull();
     expect(calls.locked.at(-1)).toBe(true);
     expect(calls.cutscene.at(-1)).toBe(true);
 
-    // Once video buffers enough frames, loading indicator hides and video marks ready
+    // Once video buffers enough frames, video marks ready
     const video = screen.getByTestId("cutscene-layer").querySelector("video")!;
     fireEvent.canPlay(video);
-    expect(screen.queryByTestId("cutscene-loading")).toBeNull();
     expect(video.className).toContain("is-ready");
 
     // Simulate video missing / error -> immediately releases lock and hides cutscene without blocking 3D
@@ -404,7 +403,7 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
     expect(calls.cutscene.at(-1)).toBe(false);
   });
 
-  it("skips cutscene cleanly with cross-fade when clicking Skip, and opens replay popover + handles Shift shortcuts", async () => {
+  it("skips cutscene cleanly with cross-fade and replays via the single Replay button or Shift+C", async () => {
     const { calls, createView } = makeStubView();
     render(
       createElement(
@@ -427,31 +426,8 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
     );
 
     await waitFor(() => expect(screen.getByTestId("cutscene-skip")).toBeTruthy());
-
-    // Open replay popover menu
-    fireEvent.click(screen.getByTestId("reveal-menu-btn"));
-    expect(screen.getByTestId("reveal-menu")).toBeTruthy();
-    expect(screen.getByTestId("reveal-opt-normal")).toBeTruthy();
-    expect(screen.getByTestId("reveal-opt-slow")).toBeTruthy();
-    expect(screen.getByTestId("reveal-opt-fast")).toBeTruthy();
-    expect(screen.getByTestId("reveal-opt-cutscene")).toBeTruthy();
-
-    // Selecting Slow network demo closes menu, ends cutscene, and invokes replayGoldReveal("slow")
-    fireEvent.click(screen.getByTestId("reveal-opt-slow"));
-    expect(screen.queryByTestId("reveal-menu")).toBeNull();
-    expect(screen.queryByTestId("cutscene-layer")).toBeNull();
-    expect(calls.replays).toEqual(["slow"]);
-
-    // Keyboard shortcuts Shift+R, Shift+F, Shift+S, Shift+C
-    fireEvent.keyDown(window, { key: "R", shiftKey: true });
-    fireEvent.keyDown(window, { key: "F", shiftKey: true });
-    fireEvent.keyDown(window, { key: "S", shiftKey: true });
-    // Ignored when dispatched from an editable input
-    fireEvent.keyDown(screen.getByTestId("dummy-input"), { key: "R", shiftKey: true });
-    expect(calls.replays).toEqual(["slow", "normal", "fast", "slow"]);
-
-    fireEvent.keyDown(window, { key: "C", shiftKey: true });
-    expect(screen.getByTestId("cutscene-layer")).toBeTruthy();
+    expect(screen.queryByTestId("reveal-menu-btn")).toBeNull();
+    expect(screen.getByTestId("cutscene-replay-btn")).toBeTruthy();
 
     // Click Skip -> enters fading state, then unmounts after 350ms
     vi.useFakeTimers();
@@ -462,9 +438,27 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
     });
     expect(screen.queryByTestId("cutscene-layer")).toBeNull();
     expect(calls.locked.at(-1)).toBe(false);
+
+    // Ignored when dispatched from an editable input
+    fireEvent.keyDown(screen.getByTestId("dummy-input"), { key: "C", shiftKey: true });
+    expect(screen.queryByTestId("cutscene-layer")).toBeNull();
+
+    // Clicking the single Replay button directly replays the cutscene
+    fireEvent.click(screen.getByTestId("cutscene-replay-btn"));
+    expect(screen.getByTestId("cutscene-layer")).toBeTruthy();
+
+    // Skip again, then replay via Shift+C shortcut
+    fireEvent.click(screen.getByTestId("cutscene-skip"));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.queryByTestId("cutscene-layer")).toBeNull();
+
+    fireEvent.keyDown(window, { key: "C", shiftKey: true });
+    expect(screen.getByTestId("cutscene-layer")).toBeTruthy();
   });
 
-  it("does not mount cutscene or cutscene option when activeCaseId is null (live / sandbox) or in blocks style", async () => {
+  it("hides cutscene overlay and replay button when activeCaseId has no cutscene or in blocks style", async () => {
     const { createView } = makeStubView();
     const { rerender } = render(
       createElement(
@@ -483,12 +477,10 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
       ),
     );
 
-    await waitFor(() => expect(screen.getByTestId("reveal-menu-btn")).toBeTruthy());
+    expect(screen.queryByTestId("cutscene-replay-btn")).toBeNull();
     expect(screen.queryByTestId("cutscene-layer")).toBeNull();
-    fireEvent.click(screen.getByTestId("reveal-menu-btn"));
-    expect(screen.queryByTestId("reveal-opt-cutscene")).toBeNull();
 
-    // Switching to blocks hides the replay trigger completely
+    // Switching to blocks hides the replay button and cutscene completely
     rerender(
       createElement(
         I18nProvider,
@@ -505,7 +497,7 @@ describe("Viewport cutscene overlay, replay popover, and keyboard shortcuts", ()
         }),
       ),
     );
-    expect(screen.queryByTestId("reveal-menu-btn")).toBeNull();
+    expect(screen.queryByTestId("cutscene-replay-btn")).toBeNull();
     expect(screen.queryByTestId("cutscene-layer")).toBeNull();
   });
 

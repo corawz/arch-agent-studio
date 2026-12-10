@@ -97,39 +97,19 @@ ul, ol { list-style: none; }
   background: transparent; color: var(--ink-2); font-size: 0.72rem; font-weight: 600; white-space: nowrap;
 }
 .style-switch button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.reveal-wrap { display: inline-flex; align-items: center; }
-.reveal-trigger {
-  min-width: 30px; min-height: 30px; padding: 0 6px; border-radius: 8px;
-  border: 1px solid #dfcca5; background: rgba(252, 249, 241, 0.95); color: #b58429;
-  display: inline-flex; align-items: center; justify-content: center;
+.cutscene-replay-btn {
+  min-height: 30px; padding: 2px 9px; border-radius: 8px;
+  border: 1px solid var(--line); background: rgba(251, 250, 247, 0.94); color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: 0.72rem; font-weight: 600; white-space: nowrap;
   box-shadow: 0 2px 8px rgba(43, 42, 39, 0.08);
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.reveal-trigger:hover, .reveal-trigger[aria-expanded="true"] {
-  background: #f9efd8; border-color: #cda657; color: #966816;
-}
-.reveal-menu {
-  position: absolute; right: 0; bottom: calc(100% + 6px);
-  min-width: 176px; max-width: calc(100vw - 24px);
-  padding: 4px; border-radius: 10px;
-  border: 1px solid var(--line); background: rgba(251, 250, 247, 0.98);
-  box-shadow: 0 10px 26px rgba(43, 42, 39, 0.14);
-  display: flex; flex-direction: column; gap: 2px;
-}
-.reveal-menu button {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--ink); font-size: 0.78rem; font-weight: 500;
-  text-align: left; white-space: nowrap;
-}
-.reveal-menu button:hover { background: #f6efe0; color: #7c5612; }
-.reveal-menu kbd {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.68rem; color: var(--ink-2); padding: 1px 4px; border-radius: 4px;
-  background: var(--surface-2); border: 1px solid var(--line);
+.cutscene-replay-btn:hover {
+  background: var(--surface-2); border-color: #cbc6bc; color: var(--ink);
 }
 
-/* ---- Genshin-style pre-rendered cutscene overlay */
+/* ---- Pre-rendered cutscene overlay */
 .cutscene-layer {
   position: absolute; inset: 0; z-index: 3; overflow: hidden;
   background: #ede7dc;
@@ -141,20 +121,6 @@ ul, ol { list-style: none; }
   opacity: 0; transition: opacity 0.2s ease;
 }
 .cutscene-video.is-ready { opacity: 1; }
-.cutscene-loading {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 10px;
-  background: radial-gradient(circle at 50% 42%, #f8f3e8 0%, #ebe4d6 78%);
-  pointer-events: none;
-}
-.cutscene-drop {
-  width: 18px; height: 24px;
-  border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%;
-  background: radial-gradient(circle at 35% 32%, #fff5d6 0%, #e8c068 55%, #b98932 100%);
-  box-shadow: 0 4px 14px rgba(185, 137, 50, 0.28);
-  animation: dewdrop-breathe 1.6s ease-in-out infinite;
-}
-.cutscene-loading-text { font-size: 0.78rem; color: var(--ink-2); letter-spacing: 0.02em; }
 .cutscene-skip {
   position: absolute; top: 10px; right: calc(10px + env(safe-area-inset-right)); z-index: 2;
   min-height: 28px; padding: 3px 10px; border-radius: 999px;
@@ -164,10 +130,6 @@ ul, ol { list-style: none; }
   backdrop-filter: blur(4px);
 }
 .cutscene-skip:hover { background: rgba(251, 250, 247, 0.98); color: var(--ink); }
-@keyframes dewdrop-breathe {
-  0%, 100% { transform: translateY(0) scale(0.96); opacity: 0.82; }
-  50% { transform: translateY(3px) scale(1.06); opacity: 1; }
-}
 .tooltip { position: absolute; z-index: 4; pointer-events: none; display: flex; flex-direction: column; gap: 1px; max-width: 240px; padding: 6px 9px; background: rgba(43, 42, 39, 0.92); color: #fff; border-radius: 8px; font-size: 0.8rem; }
 
 .replaybar { flex: none; padding: 8px calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
@@ -450,5 +412,5 @@ ul, ol { list-style: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .panel-body, .cutscene-layer, .cutscene-video { transition: none; }
-  .badge .dot, .cutscene-drop { animation: none !important; }
+  .badge .dot { animation: none !important; }
 }

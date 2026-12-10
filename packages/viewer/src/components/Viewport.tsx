@@ -64,12 +64,10 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<ViewLike | null>(null);
-  const menuWrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const [failed, setFailed] = useState(false);
   const [tip, setTip] = useState<{ room: RoomBox; x: number; y: number } | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
 
   // Genshin-style pre-rendered cutscene state
   const cutscene = getShowcaseCutscene(activeCaseId);
@@ -236,69 +234,25 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   useEffect(() => { view.current?.setStyle?.(styleMode); }, [styleMode]);
   useEffect(() => { view.current?.setAriaLabel?.(t.canvasAria); }, [t.canvasAria]);
 
-  // Close replay menu when switching out of studio or losing model
-  useEffect(() => {
-    if (styleMode !== "studio" || !model || failed) setMenuOpen(false);
-  }, [styleMode, model, failed]);
-
-  // Outside click & Escape closes replay popover menu
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
-
-  const triggerShaderReveal = useCallback(
-    (mode: GoldRevealMode) => {
-      setMenuOpen(false);
-      finishCutscene(true);
-      view.current?.replayGoldReveal?.(mode);
-    },
-    [finishCutscene],
-  );
-
   const triggerCutsceneReplay = useCallback(() => {
-    setMenuOpen(false);
     if (!cutscene) return;
     startCutscene(cutscene.caseId, true);
   }, [cutscene, startCutscene]);
 
-  // Keyboard shortcuts: Shift+R (normal), Shift+S (slow demo), Shift+F (fast glint), Shift+C (cutscene)
+  // Keyboard shortcut: Shift+C replays the showcase cutscene when available
   useEffect(() => {
-    if (failed || styleMode !== "studio" || !model) return;
+    if (failed || styleMode !== "studio" || !model || !cutscene) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
-      const k = e.key.toLowerCase();
-      if (k === "r") {
-        e.preventDefault();
-        triggerShaderReveal("normal");
-      } else if (k === "s") {
-        e.preventDefault();
-        triggerShaderReveal("slow");
-      } else if (k === "f") {
-        e.preventDefault();
-        triggerShaderReveal("fast");
-      } else if (k === "c" && cutscene) {
+      if (e.key.toLowerCase() === "c") {
         e.preventDefault();
         triggerCutsceneReplay();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [failed, styleMode, model, cutscene, triggerShaderReveal, triggerCutsceneReplay]);
+  }, [failed, styleMode, model, cutscene, triggerCutsceneReplay]);
 
   useImperativeHandle(
     ref,
@@ -309,7 +263,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
     [],
   );
 
-  const showRevealControl = !failed && styleMode === "studio" && !!model;
+  const showCutsceneReplay = !failed && styleMode === "studio" && !!model && !!cutscene;
 
   return (
     <div className="viewport" data-testid="viewport">
@@ -342,11 +296,6 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
             }}
             onError={() => finishCutscene(true, !sceneReadyRef.current)}
           />
-          {!videoReady && (
-            <div className="cutscene-loading" role="status" aria-label={t.cutsceneLoading} data-testid="cutscene-loading">
-              <span className="cutscene-drop" aria-hidden="true" />
-            </div>
-          )}
           <button
             type="button"
             className="cutscene-skip"
@@ -364,75 +313,27 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
 
       {!failed && (
         <div className="viewport-controls">
-          {showRevealControl && (
-            <div className="reveal-wrap" ref={menuWrapRef}>
-              <button
-                type="button"
-                className="reveal-trigger"
-                data-testid="reveal-menu-btn"
-                aria-label={t.revealMenuAria}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                title={t.revealMenuAria}
-                onClick={() => setMenuOpen((o) => !o)}
-              >
-                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                  <path
-                    d="M8 1.4C8 1.4 3.4 6.5 3.4 9.7a4.6 4.6 0 1 0 9.2 0C12.6 6.5 8 1.4 8 1.4Z"
-                    fill="currentColor"
-                  />
-                  <path
-                    d="M6.4 9.2c0 1.05.62 1.85 1.55 2.05"
-                    fill="none"
-                    stroke="#fff9e8"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-              {menuOpen && (
-                <div className="reveal-menu" role="menu" data-testid="reveal-menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="reveal-opt-normal"
-                    onClick={() => triggerShaderReveal("normal")}
-                  >
-                    <span>{t.revealNormal}</span>
-                    <kbd>⇧R</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="reveal-opt-slow"
-                    onClick={() => triggerShaderReveal("slow")}
-                  >
-                    <span>{t.revealSlow}</span>
-                    <kbd>⇧S</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="reveal-opt-fast"
-                    onClick={() => triggerShaderReveal("fast")}
-                  >
-                    <span>{t.revealFast}</span>
-                    <kbd>⇧F</kbd>
-                  </button>
-                  {cutscene && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="reveal-opt-cutscene"
-                      onClick={triggerCutsceneReplay}
-                    >
-                      <span>{t.revealCutscene}</span>
-                      <kbd>⇧C</kbd>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+          {showCutsceneReplay && (
+            <button
+              type="button"
+              className="cutscene-replay-btn"
+              data-testid="cutscene-replay-btn"
+              aria-label={t.replayCutscene}
+              title={t.replayCutscene}
+              onClick={triggerCutsceneReplay}
+            >
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <path
+                  d="M3.2 7.8a4.8 4.8 0 1 1 1.4 3.4M3.2 4.2v3.6h3.6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>{t.replayCutscene}</span>
+            </button>
           )}
           <div className="style-switch" role="group" aria-label={t.styleGroupAria} data-testid="style-switch">
             <button type="button" aria-pressed={styleMode === "studio"} onClick={() => onStyleMode("studio")}>{t.styleStudio}</button>
