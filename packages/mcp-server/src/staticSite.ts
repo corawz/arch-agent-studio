@@ -22,6 +22,7 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".webm": "video/webm",
   ".glb": "model/gltf-binary",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",

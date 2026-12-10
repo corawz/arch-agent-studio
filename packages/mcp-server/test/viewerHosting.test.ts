@@ -161,6 +161,15 @@ describe("preview hosts the built viewer page, read-only", () => {
     expect(parseConfig(["--viewer-dir", "site"], {}, "/work").viewerDir).toBe(path.resolve("/work", "site"));
     expect(parseConfig([], { ARCH_VIEWER_DIR: "/srv/viewer" }, "/work").viewerDir).toBe("/srv/viewer");
   });
+
+  it("allows .webm cutscene assets with video/webm MIME type", () => {
+    const dir = path.join(tmp, "webm-site");
+    mkdirSync(path.join(dir, "cutscenes"), { recursive: true });
+    writeFileSync(path.join(dir, "index.html"), INDEX);
+    writeFileSync(path.join(dir, "cutscenes", "intro.webm"), "WEBM");
+    const site = loadStaticSite(dir)!;
+    expect(site.assets.get("/cutscenes/intro.webm")?.type).toBe("video/webm");
+  });
 });
 
 describe("token gate with the hosted page", () => {

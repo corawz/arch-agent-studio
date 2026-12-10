@@ -320,6 +320,7 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
           onStyleMode={setStyleMode}
           onPick={pick}
           emptyHint={emptyHint}
+          activeCaseId={mode === "replay" && effectiveWorkspace === "replay" ? replay.currentId : null}
           {...(createView ? { createView } : {})}
         />
       </main>

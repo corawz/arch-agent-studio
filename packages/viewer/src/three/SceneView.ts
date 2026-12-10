@@ -8,12 +8,43 @@ import { stairSteps } from "@arch-agent-studio/core";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { FurnitureName, SurfaceName, TerraceName } from "./furnitureAssets.js";
 import { gridCellFor, type OpeningMark, type RoomBox, type SceneModel, type Vec3 } from "../model/sceneModel.js";
+import {
+  applySeedsToUniforms,
+  computeRevealSeeds,
+  createGoldRevealState,
+  createGoldRevealUniforms,
+  DEFAULT_GOLD_REVEAL_CONFIG,
+  stepGoldRevealState,
+  syncGoldRevealUniforms,
+  withGoldReveal,
+  type GoldRevealBounds,
+  type GoldRevealConfig,
+  type GoldRevealMode,
+  type GoldRevealPhase,
+  type GoldRevealSeed,
+  type GoldRevealState,
+  type GoldRevealUniforms,
+} from "./goldReveal.js";
 
 export type RenderStyle = "studio" | "blocks";
 
 export interface SceneViewCallbacks {
   onPick(roomKey: string | null): void;
   onHover(roomKey: string | null, clientX: number, clientY: number): void;
+  onRevealStateChange?(phase: GoldRevealPhase): void;
+  onSceneReady?(ready: boolean): void;
+}
+
+export interface ArchGoldRevealDebugHandle {
+  config: GoldRevealConfig;
+  replay(mode?: GoldRevealMode): void;
+  exportBlenderScene?(): Promise<unknown>;
+}
+
+declare global {
+  interface Window {
+    __archGoldReveal?: ArchGoldRevealDebugHandle;
+  }
 }
 
 const COLORS = {
@@ -217,59 +248,9 @@ function useWorldUv(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial
 #endif
 #endif`);
   };
+  mat.userData.worldUv = true;
   mat.customProgramCacheKey = () => "world-uv";
   return mat;
-}
-
-/** `uRevealY` while nothing is revealing: every surface shows its final material. */
-const GOLD_REVEAL_OFF = 1e6;
-/** Half-width in metres of the glowing gold line; above it the surface is still plaster. */
-const GOLD_BAND = 0.5;
-/** How long the gold flow takes to climb from under the plinth to over the ridge. */
-const GOLD_REVEAL_MS = 2000;
-/** The plaster the maquette wears before its materials arrive. */
-const GOLD_PLASTER_RGB = "vec3(0.901, 0.885, 0.855)";
-
-/** Chain a "gold flow" reveal pass onto a standard material: above the shared `uRevealY` the surface reads as
- *  flat plaster, within `GOLD_BAND` of it a gold rim glows, below it the real material shows. All materials
- *  share one uniform object, so moving the line once moves it everywhere. Idempotent per material, and a
- *  no-op in the shader while the line sits at `GOLD_REVEAL_OFF`. */
-const goldRevealed = new WeakSet<THREE.Material>();
-
-function withGoldReveal(mat: THREE.Material, uniform: { value: number }): void {
-  if (goldRevealed.has(mat)) return;
-  goldRevealed.add(mat);
-  const prevCompile = mat.onBeforeCompile;
-  const prevKey = mat.customProgramCacheKey?.bind(mat);
-  mat.onBeforeCompile = (sh, renderer) => {
-    prevCompile.call(mat, sh, renderer);
-    sh.uniforms.uRevealY = uniform as THREE.IUniform<number>;
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vGoldWPos;")
-      .replace("#include <project_vertex>", `#include <project_vertex>
-#ifdef USE_INSTANCING
-  vGoldWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-#else
-  vGoldWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-#endif`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vGoldWPos;\nuniform float uRevealY;")
-      .replace("#include <dithering_fragment>", `#include <dithering_fragment>
-  {
-    float goldEdge = vGoldWPos.y - uRevealY;
-    float goldBand = ${GOLD_BAND.toFixed(3)};
-    if (goldEdge > -goldBand) {
-      float t = clamp(goldEdge / goldBand, -1.0, 2.0);
-      // Keep the shading: a cast plaster model still has light and shadow on it, it just lost its colours.
-      float goldLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-      vec3 goldPlaster = ${GOLD_PLASTER_RGB} * clamp(0.72 + 0.45 * goldLum, 0.5, 1.12);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, goldPlaster, smoothstep(-1.0, 0.65, t));
-      gl_FragColor.rgb += vec3(1.0, 0.74, 0.3) * max(0.0, 1.0 - abs(t)) * 1.5;
-    }
-  }`);
-  };
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ""}|gold`;
-  mat.needsUpdate = true;
 }
 
 function createWoodTexture(): THREE.CanvasTexture | null {
@@ -541,12 +522,41 @@ export class SceneView {
   private disposed = false;
   private down: { x: number; y: number; id: number } | null = null;
   private pointers = new Set<number>();
-  /** Shared by every material's gold-reveal pass: the world Y the gold line has climbed to. */
-  private readonly revealU = { value: GOLD_REVEAL_OFF };
-  private reveal: { start: number | null; from: number; to: number } | null = null;
+  /** Shared gold-dewdrop reveal configuration, uniforms, and pure state machine. */
+  private readonly revealConfig: GoldRevealConfig = { ...DEFAULT_GOLD_REVEAL_CONFIG };
+  private readonly revealUniforms: GoldRevealUniforms = createGoldRevealUniforms(this.revealConfig);
+  private revealState: GoldRevealState | null = null;
+  private revealPhaseNotified: GoldRevealPhase = "idle";
+  private revealSeeds: GoldRevealSeed[] = [
+    [0, 0, 0, 0],
+    [1e4, 1e4, 1e4, 9],
+    [1e4, 1e4, 1e4, 9],
+    [1e4, 1e4, 1e4, 9],
+    [1e4, 1e4, 1e4, 9],
+  ];
   private revealPlayed = false;
-  /** Set once the lazy material/model load has settled (either way), so the plaster hold can end. */
+  private revealPendingStart = false;
+  private cutsceneActive = false;
+  private interactionLocked = false;
+  /** Exact roof ridge peak & plinth bottom captured during studio rebuild (never skewed by tall trees). */
+  private lastRoofPeakY: number | null = null;
+  private lastPlinthMinY: number | null = null;
+  /** Deferred ez-tree trigger so 3.9MB procedural tree generation never stalls reveal/cutscene frames. */
+  private treesDeferred = false;
+  /** Two-phase lazy asset loading status and progress (Stage 1: 13 textures; Stage 2: 27 GLBs). */
+  private texturesReady = false;
   private furnReady = false;
+  private furnLoadProgress = 0;
+  private furnSafetyTimer: number | null = null;
+  /** Lightweight golden dewdrop mesh + impact ripple ring mounted on scene (survives content rebuilds). */
+  private readonly dewdropGroup = new THREE.Group();
+  private readonly dewdropGeo: THREE.BufferGeometry;
+  private readonly dewdropMat: THREE.MeshStandardMaterial;
+  private readonly dewdropMesh: THREE.Mesh;
+  private readonly rippleGeo: THREE.BufferGeometry;
+  private readonly rippleMat: THREE.MeshBasicMaterial;
+  private readonly rippleMesh: THREE.Mesh;
+  private readonly debugHandle: ArchGoldRevealDebugHandle;
   private flight: { from: { pos: THREE.Vector3; target: THREE.Vector3 }; to: { pos: THREE.Vector3; target: THREE.Vector3 }; start: number; ms: number } | null = null;
 
   /** Throws if WebGL is not available; the caller shows a fallback. */
@@ -585,6 +595,75 @@ export class SceneView {
     this.sun.shadow.radius = 4;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.fillLight, this.fillLight.target, this.content);
 
+    // Sculpted champagne-gold teardrop & subtle roof-impact ripple ring (no post-processing, zero idle cost)
+    const dropPts: THREE.Vector2[] = [];
+    const dropSegs = 12;
+    for (let i = 0; i <= dropSegs; i++) {
+      const t = i / dropSegs;
+      const r = 0.30 * Math.sin(t * Math.PI) * Math.pow(1 - t * 0.62, 0.72);
+      const y = (t - 0.35) * 0.68;
+      dropPts.push(new THREE.Vector2(Math.max(0.001, r), y));
+    }
+    this.dewdropGeo = new THREE.LatheGeometry(dropPts, 18);
+    this.dewdropMat = new THREE.MeshStandardMaterial({
+      color: 0xffe999,
+      metalness: 0.12,
+      roughness: 0.1,
+      emissive: 0xffe47a,
+      emissiveIntensity: 0.92,
+    });
+    this.dewdropMesh = new THREE.Mesh(this.dewdropGeo, this.dewdropMat);
+    this.dewdropMesh.castShadow = false;
+    this.dewdropMesh.visible = false;
+
+    this.rippleGeo = new THREE.RingGeometry(0.16, 0.25, 32);
+    this.rippleGeo.rotateX(-Math.PI / 2);
+    this.rippleMat = new THREE.MeshBasicMaterial({
+      color: 0xfff7d6,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.rippleMesh = new THREE.Mesh(this.rippleGeo, this.rippleMat);
+    this.rippleMesh.visible = false;
+    this.dewdropGroup.add(this.dewdropMesh, this.rippleMesh);
+    this.scene.add(this.dewdropGroup);
+
+    this.debugHandle = {
+      config: this.revealConfig,
+      replay: (mode: GoldRevealMode = "normal") => this.replayGoldReveal(mode),
+      exportBlenderScene: async () => {
+        const { exportSceneForBlender } = await import("./exportSceneForBlender.js");
+        const bounds = this.computeBuildingRevealBounds();
+        const seeds = this.model ? computeRevealSeeds(this.model, bounds, this.revealConfig) : [];
+        return exportSceneForBlender(this.content, {
+          camera: {
+            position: [this.camera.position.x, this.camera.position.y, this.camera.position.z],
+            target: [this.controls.target.x, this.controls.target.y, this.controls.target.z],
+            fov: this.camera.fov,
+            aspect: this.camera.aspect,
+            near: this.camera.near,
+            far: this.camera.far,
+          },
+          sun: {
+            position: [this.sun.position.x, this.sun.position.y, this.sun.position.z],
+            target: [this.sun.target.position.x, this.sun.target.position.y, this.sun.target.position.z],
+            intensity: this.sun.intensity,
+          },
+          buildingBounds: bounds,
+          seeds,
+          viewport: {
+            width: this.renderer.domElement.width,
+            height: this.renderer.domElement.height,
+          },
+        });
+      },
+    };
+    if (typeof window !== "undefined") {
+      window.__archGoldReveal = this.debugHandle;
+    }
+
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = !this.reducedMotion;
     this.controls.dampingFactor = 0.12;
@@ -611,8 +690,64 @@ export class SceneView {
   setStyle(style: RenderStyle): void {
     if (style === this.style) return;
     this.style = style;
+    if (style === "blocks") this.stopRevealVisuals();
     this.applyEnvironment();
     this.rebuild();
+    this.maybeStartDeferredTrees();
+  }
+
+  /** Lock or unlock orbit/pan/zoom/picking (used during Genshin-style cutscene playback). */
+  setInteractionLocked(locked: boolean): void {
+    if (this.interactionLocked === locked) return;
+    this.interactionLocked = locked;
+    this.controls.enabled = !locked;
+    if (locked) {
+      this.down = null;
+      this.pointers.clear();
+      this.setHovered(null);
+      this.callbacks.onHover(null, 0, 0);
+    } else {
+      this.maybeStartDeferredTrees();
+    }
+  }
+
+  /** Inform the 3D engine whether a pre-rendered cutscene overlay is currently playing over the canvas. */
+  setCutsceneActive(active: boolean, fallbackToLive = false): void {
+    const changed = this.cutsceneActive !== active;
+    this.cutsceneActive = active;
+    if (active) {
+      this.revealPlayed = true;
+      this.stopRevealVisuals();
+      return;
+    }
+    if (fallbackToLive && !this.furnReady && !this.reducedMotion && this.style === "studio" && this.model?.rooms.length) {
+      this.revealPlayed = false;
+      this.startAutoGoldReveal();
+      return;
+    }
+    if (changed) {
+      this.maybeStartDeferredTrees();
+    }
+  }
+
+  /** Replay the golden dewdrop reveal on demand (normal / slow network demo / fast cache glint). */
+  replayGoldReveal(mode: GoldRevealMode = "normal"): void {
+    if (this.disposed || this.style !== "studio" || !this.model) return;
+    const bounds = this.computeBuildingRevealBounds();
+    this.revealSeeds = computeRevealSeeds(this.model, bounds, this.revealConfig);
+    applySeedsToUniforms(this.revealUniforms, this.revealSeeds, bounds);
+    this.revealPlayed = true;
+    this.revealPendingStart = true;
+    this.revealState = createGoldRevealState({
+      mode,
+      startTimeMs: performance.now(),
+      config: this.revealConfig,
+      reducedMotion: false,
+      forceFullFlow: mode !== "fast",
+    });
+    this.updateRevealVisuals(this.revealState);
+    this.notifyRevealPhase(this.revealState.phase);
+    this.dirty = true;
   }
 
   setAriaLabel(label: string): void {
@@ -620,12 +755,21 @@ export class SceneView {
   }
 
   setModel(model: SceneModel | null, selectedKey: string | null): void {
+    const key = model ? [model.footprint.width, model.footprint.depth, model.floors.filter((f) => f.visible).map((f) => `${f.level}@${f.elevation.toFixed(2)}`).join(",")].join("|") : "";
+    const shapeChanged = key !== this.frameKey;
     this.model = model;
     this.selectedKey = selectedKey;
+    if (!model) {
+      this.stopRevealVisuals();
+    }
     this.rebuild();
+    if (model && shapeChanged && this.isRevealActive()) {
+      const bounds = this.computeBuildingRevealBounds();
+      this.revealSeeds = computeRevealSeeds(model, bounds, this.revealConfig);
+      applySeedsToUniforms(this.revealUniforms, this.revealSeeds, bounds);
+    }
     // Re-frame when the overall shape of what is shown changes, not on every edit, so the user keeps their angle.
-    const key = model ? [model.footprint.width, model.footprint.depth, model.floors.filter((f) => f.visible).map((f) => `${f.level}@${f.elevation.toFixed(2)}`).join(",")].join("|") : "";
-    if (key !== this.frameKey) {
+    if (shapeChanged) {
       const first = this.frameKey === "";
       this.frameKey = key;
       if (model) this.flyTo(model.center, model.radius, first);
@@ -650,6 +794,13 @@ export class SceneView {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    if (this.furnSafetyTimer !== null) {
+      window.clearTimeout(this.furnSafetyTimer);
+      this.furnSafetyTimer = null;
+    }
+    if (typeof window !== "undefined" && window.__archGoldReveal === this.debugHandle) {
+      delete window.__archGoldReveal;
+    }
     this.resizeObserver?.disconnect();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener("pointerdown", this.onPointerDown);
@@ -671,6 +822,10 @@ export class SceneView {
     }));
     this.sun.shadow.dispose();
     this.clearContent();
+    this.dewdropGeo.dispose();
+    this.dewdropMat.dispose();
+    this.rippleGeo.dispose();
+    this.rippleMat.dispose();
     this.unitBox.dispose();
     this.unitEdges.dispose();
     this.unitCylinder.dispose();
@@ -882,6 +1037,8 @@ export class SceneView {
     const highestLevel = shown.length ? Math.max(...shown.map((f) => f.level)) : 0;
 
     if (this.style === "studio") {
+      this.lastRoofPeakY = null;
+      this.lastPlinthMinY = null;
       const palette = this.makeStudioPalette();
       const plinthTop = lowestElev - 0.165;
       this.entrances = [];
@@ -895,6 +1052,7 @@ export class SceneView {
       this.addQuoins(model, shown, palette);
       this.addContextTrees(model, plinthTop, palette);
       this.addEntourage(model, plinthTop, palette);
+      if (model.rooms.length > 0) this.ensureFurniture();
     } else {
       const groundY = lowestElev - 0.02;
       this.addGroundBlocks(model, groundY);
@@ -903,10 +1061,20 @@ export class SceneView {
     }
     this.placeLights(model);
     this.applyGoldReveal();
-    // Materials still in flight: hold every surface in plaster (the line sits above the scene) so the gold can
-    // wash down over a white maquette instead of over an already-coloured one.
-    if (!this.revealPlayed && !this.reducedMotion && this.style === "studio" && this.furnLoad && !this.furnReady) this.revealU.value = -GOLD_REVEAL_OFF;
-    else if (!this.revealPlayed && !this.reveal) this.revealU.value = GOLD_REVEAL_OFF;
+    // Kick off the live golden-dewdrop reveal on initial studio load (unless reduced motion,
+    // blocks style, or a pre-rendered cutscene video is actively covering the canvas).
+    if (
+      !this.revealPlayed &&
+      !this.cutsceneActive &&
+      !this.reducedMotion &&
+      this.style === "studio" &&
+      model.rooms.length > 0
+    ) {
+      this.startAutoGoldReveal();
+    } else if (!this.revealState) {
+      this.revealUniforms.uRevealProgress.value = -1;
+      this.revealUniforms.uGoldFade.value = 0;
+    }
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -918,33 +1086,119 @@ export class SceneView {
       if (!mats) return;
       for (const m of Array.isArray(mats) ? mats : [mats]) {
         const lit = m as Partial<THREE.MeshStandardMaterial & THREE.MeshPhongMaterial & THREE.MeshLambertMaterial>;
-        if (lit.isMeshStandardMaterial || lit.isMeshPhongMaterial || lit.isMeshLambertMaterial) withGoldReveal(m, this.revealU);
+        if (lit.isMeshStandardMaterial || lit.isMeshPhongMaterial || lit.isMeshLambertMaterial) {
+          withGoldReveal(m, this.revealUniforms);
+        }
       }
     });
   }
 
-  /** End the plaster hold exactly once, whichever way the lazy load ended: play the flow if this scene is
-   *  eligible, and otherwise put the line back out of the way so nothing stays white. */
-  private settleReveal(): void {
-    this.startGoldReveal();
-    if (!this.reveal) this.revealU.value = GOLD_REVEAL_OFF;
+  private computeBuildingRevealBounds(): GoldRevealBounds {
+    const model = this.model;
+    if (!model) return { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+    const { width: w, depth: d } = model.footprint;
+    const span = Math.max(w, d, 4);
+    const pad = Math.min(Math.max(span * 0.24, 3.4), 7.2);
+    let minX = -pad;
+    let maxX = w + pad;
+    let minZ = -d - pad;
+    let maxZ = pad;
+    let minY = this.lastPlinthMinY ?? -0.95;
+    let maxY = this.lastRoofPeakY ?? -Infinity;
+    for (const r of model.rooms) {
+      if (r.degenerate) continue;
+      minX = Math.min(minX, r.center[0] - r.size[0] / 2);
+      maxX = Math.max(maxX, r.center[0] + r.size[0] / 2);
+      minZ = Math.min(minZ, r.center[2] - r.size[2] / 2);
+      maxZ = Math.max(maxZ, r.center[2] + r.size[2] / 2);
+      minY = Math.min(minY, r.center[1] - r.size[1] / 2);
+      maxY = Math.max(maxY, r.center[1] + r.size[1] / 2);
+    }
+    if (!Number.isFinite(maxY)) maxY = minY + 4;
+    return { minX, maxX, minY, maxY, minZ, maxZ };
   }
 
-  /** Play the gold flow once: the first time the real materials land, let them wash up over the plaster instead
-   *  of popping in. Skipped for reduced motion, for the plain block style, and on later rebuilds (floor
-   *  toggles, trees arriving, edits). */
-  private startGoldReveal(): void {
+  private isRevealActive(): boolean {
+    return this.revealState !== null && this.revealState.phase !== "done" && this.revealState.phase !== "idle";
+  }
+
+  private shouldDeferTrees(): boolean {
+    if (this.reducedMotion || this.style !== "studio") return false;
+    if (this.cutsceneActive || this.interactionLocked) return true;
+    if (this.isRevealActive()) return true;
+    return !this.revealPlayed && !this.furnReady;
+  }
+
+  private maybeStartDeferredTrees(): void {
+    if (!this.treesDeferred || this.disposed || this.style !== "studio") return;
+    if (this.shouldDeferTrees()) return;
+    this.treesDeferred = false;
+    this.ensureTrees();
+  }
+
+  private notifyRevealPhase(phase: GoldRevealPhase): void {
+    if (phase === this.revealPhaseNotified) return;
+    this.revealPhaseNotified = phase;
+    this.callbacks.onRevealStateChange?.(phase);
+  }
+
+  private stopRevealVisuals(): void {
+    this.revealState = null;
+    this.revealPendingStart = false;
+    this.revealUniforms.uRevealProgress.value = -1;
+    this.revealUniforms.uGoldFade.value = 0;
+    this.dewdropMesh.visible = false;
+    this.rippleMesh.visible = false;
+    this.notifyRevealPhase("idle");
+    this.dirty = true;
+  }
+
+  private updateRevealVisuals(state: GoldRevealState): void {
+    syncGoldRevealUniforms(this.revealUniforms, state, this.revealConfig);
+    const primary = this.revealSeeds[0] ?? [0, 0, 0, 0];
+
+    if (state.dewdropVisible && state.phase === "dewdrop") {
+      const fallEase = state.dewdropT * state.dewdropT;
+      const dropY = primary[1] + this.revealConfig.dewdropDropHeight * (1 - fallEase) + 0.14;
+      this.dewdropMesh.position.set(primary[0], dropY, primary[2]);
+      const stretch = 1 + 0.24 * Math.sin(state.dewdropT * Math.PI);
+      const squash = state.dewdropT > 0.88 ? 1 - (state.dewdropT - 0.88) * 2.5 : 1;
+      const sx = (1 / Math.sqrt(stretch)) * (2 - squash);
+      this.dewdropMesh.scale.set(sx, stretch * squash, sx);
+      this.dewdropMesh.visible = true;
+    } else {
+      this.dewdropMesh.visible = false;
+    }
+
+    if (state.rippleT >= 0 && state.rippleT < 1) {
+      const e = 1 - Math.pow(1 - state.rippleT, 2);
+      const s = 0.35 + e * 3.2;
+      this.rippleMesh.position.set(primary[0], primary[1] + 0.04, primary[2]);
+      this.rippleMesh.scale.set(s, 1, s);
+      this.rippleMat.opacity = 0.84 * (1 - state.rippleT);
+      this.rippleMesh.visible = true;
+    } else {
+      this.rippleMesh.visible = false;
+    }
+  }
+
+  /** Automatically start the first-load golden dewdrop reveal as soon as studio geometry is ready. */
+  private startAutoGoldReveal(): void {
     if (this.revealPlayed || this.reducedMotion || this.style !== "studio" || !this.model) return;
     this.revealPlayed = true;
-    const box = new THREE.Box3().setFromObject(this.content);
-    if (box.isEmpty()) {
-      this.revealU.value = GOLD_REVEAL_OFF; // nothing to sweep: never leave the plaster hold on
-      return;
-    }
-    // `start` is stamped on the first frame that actually renders, not here: the rebuild that just ran still has
-    // textures to upload and programs to compile, and that stall would eat a chunk of the sweep.
-    this.reveal = { start: null, from: box.min.y - GOLD_BAND, to: box.max.y + GOLD_BAND };
-    this.revealU.value = this.reveal.from;
+    this.revealPendingStart = true;
+    const bounds = this.computeBuildingRevealBounds();
+    this.revealSeeds = computeRevealSeeds(this.model, bounds, this.revealConfig);
+    applySeedsToUniforms(this.revealUniforms, this.revealSeeds, bounds);
+    this.revealState = createGoldRevealState({
+      mode: this.furnReady ? "fast" : "normal",
+      startTimeMs: performance.now(),
+      config: this.revealConfig,
+      reducedMotion: this.reducedMotion,
+      forceFullFlow: false,
+    });
+    this.updateRevealVisuals(this.revealState);
+    this.notifyRevealPhase(this.revealState.phase);
     this.dirty = true;
   }
 
@@ -968,6 +1222,7 @@ export class SceneView {
   }
 
   private addStudioPlinth(model: SceneModel, plinthTop: number, pal: StudioPalette): void {
+    this.lastPlinthMinY = plinthTop - 0.82;
     const { width: w, depth: d } = model.footprint;
     const span = Math.max(w, d);
     const pad = Math.min(Math.max(span * 0.24, 3.4), 7.2);
@@ -1314,6 +1569,7 @@ export class SceneView {
       const cx = (r.x0 + r.x1) / 2;
       const cz = (r.z0 + r.z1) / 2;
       const h = (Math.min(W, D) / 2) * PITCH;
+      this.lastRoofPeakY = Math.max(this.lastRoofPeakY ?? -Infinity, eaveY + h + 0.06);
       const roof = new THREE.Mesh(hipRoofGeometry(W, D, h), skin);
       roof.position.set(cx, eaveY, cz);
       add(roof);
@@ -1395,6 +1651,7 @@ export class SceneView {
 
     const PARAPET_H = 0.24;
     const PARAPET_T = 0.14;
+    this.lastRoofPeakY = Math.max(this.lastRoofPeakY ?? -Infinity, roofY + PARAPET_H + 0.052);
     for (const e of edges) {
       const alongX = Math.abs(e.z1 - e.z0) < 0.001;
       const len = alongX ? Math.abs(e.x1 - e.x0) : Math.abs(e.z1 - e.z0);
@@ -2783,28 +3040,73 @@ export class SceneView {
     }
   }
 
-  /** Lazy-load the five geometry-only furniture GLBs (≈0.5 MB raw) and three wall/floor textures (≈95 KB) the
-   *  first time a studio room is furnished, merge each model into one normalised geometry, then rebuild so the
-   *  box placeholders and plain floors become real pieces. Any failure keeps the procedural look. */
+  /** Two-phase lazy loader for maquette assets (13 surface textures + 27 GLBs) with per-item progress:
+   *  Stage 1 installs the small surface textures as soon as they settle so real plaster/tile/wood materials
+   *  are already underneath as the gold streams descend; Stage 2 installs all GLBs, warms shader compilation,
+   *  and notifies `onSceneReady`. Any failure keeps procedural fallbacks. */
   private ensureFurniture(): void {
     if (this.furnLoad) return;
+    this.furnLoadProgress = 0;
     this.furnLoad = Promise.all([
       import("./furnitureAssets.js"),
       import("three/examples/jsm/loaders/GLTFLoader.js"),
       import("three/examples/jsm/utils/BufferGeometryUtils.js"),
     ])
       .then(async ([{ FURNITURE_URLS, SURFACE_URLS, FIGURE_URLS, FLOWER_URLS, BUSH_URLS, TERRACE_URLS }, { GLTFLoader }, { mergeGeometries }]) => {
+        const texEntries = Object.entries(SURFACE_URLS) as [SurfaceName, string][];
+        const furnEntries = Object.entries(FURNITURE_URLS) as [FurnitureName, string][];
+        const terraceEntries = Object.entries(TERRACE_URLS) as [TerraceName, string][];
+        const totalCount =
+          texEntries.length +
+          furnEntries.length +
+          FIGURE_URLS.length +
+          FLOWER_URLS.length +
+          BUSH_URLS.length +
+          terraceEntries.length;
+        let loadedCount = 0;
+        const track = <T,>(p: Promise<T>): Promise<T> =>
+          p.finally(() => {
+            if (this.disposed) return;
+            loadedCount++;
+            this.furnLoadProgress = Math.min(1, loadedCount / Math.max(totalCount, 1));
+          });
+
+        const ok = <T,>(rs: PromiseSettledResult<T>[]) =>
+          rs.flatMap((r) => {
+            if (r.status === "fulfilled") return [r.value];
+            console.warn("maquette asset unavailable, keeping fallback", r.reason);
+            return [];
+          });
+
         const texLoader = new THREE.TextureLoader();
         // metres covered by one tile of each texture
         const tileM: Record<SurfaceName, number> = { plaster: 2.5, parquet: 2.0, stoneTiles: 1.9, smallTiles: 1.7, lawn: 3.0, plaza: 1.1, stoneBase: 1.6, roofTiles: 4.0, roofNormal: 4.0, plasterNormal: 2.5, deck: 2.0, gravel: 1.2, quoin: 1.0 };
-        const texs = Promise.allSettled((Object.entries(SURFACE_URLS) as [SurfaceName, string][]).map(async ([name, url]) => {
-          const t = await texLoader.loadAsync(url);
-          t.colorSpace = name === "roofNormal" || name === "plasterNormal" ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-          t.wrapS = t.wrapT = THREE.RepeatWrapping;
-          t.repeat.set(1 / tileM[name], 1 / tileM[name]);
-          t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-          return [name, t] as const;
-        }));
+        const texs = Promise.allSettled(
+          texEntries.map(([name, url]) =>
+            track(
+              texLoader.loadAsync(url).then((t) => {
+                t.colorSpace = name === "roofNormal" || name === "plasterNormal" ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(1 / tileM[name], 1 / tileM[name]);
+                t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+                return [name, t] as const;
+              }),
+            ),
+          ),
+        );
+
+        // Stage 1: install surface textures as soon as they settle, rebuilding silently under the live reveal uniforms
+        const stage1 = texs.then((texResults) => {
+          const surfaces = ok(texResults);
+          if (this.disposed) {
+            surfaces.forEach(([, t]) => t.dispose());
+            return;
+          }
+          for (const [name, t] of surfaces) this.surfTex[name] = t;
+          this.texturesReady = true;
+          if (this.model && this.style === "studio") this.rebuild();
+        });
+
         const loader = new GLTFLoader();
         const loadModel = async (url: string): Promise<ModelAsset> => {
           const gltf = await loader.loadAsync(url);
@@ -2855,23 +3157,18 @@ export class SceneView {
           }
           return { parts, size: [size.x, size.y, size.z] };
         };
-        const entries = Object.entries(FURNITURE_URLS) as [FurnitureName, string][];
-        // All model groups load in parallel; nothing is installed until every group has settled.
+
+        // Stage 2: all 27 GLBs load in parallel with per-item progress tracking
         const [loadedR, figR, flR, buR, teR] = await Promise.all([
-          Promise.allSettled(entries.map(async ([name, url]) => [name, await loadModel(url)] as const)),
-          Promise.allSettled(FIGURE_URLS.map((u) => loadModel(u))),
-          Promise.allSettled(FLOWER_URLS.map((u) => loadModel(u))),
-          Promise.allSettled(BUSH_URLS.map((u) => loadModel(u))),
-          Promise.allSettled((Object.entries(TERRACE_URLS) as [TerraceName, string][]).map(async ([name, url]) => [name, await loadModel(url)] as const)),
+          Promise.allSettled(furnEntries.map(([name, url]) => track(loadModel(url).then((a) => [name, a] as const)))),
+          Promise.allSettled(FIGURE_URLS.map((u) => track(loadModel(u)))),
+          Promise.allSettled(FLOWER_URLS.map((u) => track(loadModel(u)))),
+          Promise.allSettled(BUSH_URLS.map((u) => track(loadModel(u)))),
+          Promise.allSettled(terraceEntries.map(([name, url]) => track(loadModel(url).then((a) => [name, a] as const)))),
         ]);
-        // Install whatever loaded; a failed piece just keeps its procedural fallback.
-        const ok = <T,>(rs: PromiseSettledResult<T>[]) => rs.flatMap((r) => {
-          if (r.status === "fulfilled") return [r.value];
-          console.warn("maquette asset unavailable, keeping fallback", r.reason);
-          return [];
-        });
+        await stage1;
+
         const loaded = ok(loadedR);
-        const surfaces = ok(await texs);
         const figs = ok(figR);
         const fls = ok(flR);
         const bus = ok(buR);
@@ -2880,7 +3177,6 @@ export class SceneView {
           for (const a of [...loaded.map(([, a]) => a), ...tes.map(([, a]) => a), ...figs, ...fls, ...bus]) {
             a.parts.forEach(({ geo, mat }) => { geo.dispose(); (mat as THREE.MeshStandardMaterial).map?.dispose(); mat.dispose(); });
           }
-          surfaces.forEach(([, t]) => t.dispose());
           return;
         }
         for (const [name, a] of loaded) this.furn[name] = a;
@@ -2890,23 +3186,44 @@ export class SceneView {
         this.flowers = fls;
         this.bushes = bus;
         for (const [name, a] of tes) this.terrace[name] = a;
-        for (const [name, t] of surfaces) this.surfTex[name] = t;
+        this.texturesReady = true;
         this.furnReady = true;
-        if (this.model && this.style === "studio") this.rebuild();
-        this.settleReveal();
+        this.furnLoadProgress = 1;
+        if (this.furnSafetyTimer !== null) {
+          window.clearTimeout(this.furnSafetyTimer);
+          this.furnSafetyTimer = null;
+        }
+        if (this.model && this.style === "studio") {
+          this.rebuild();
+          try { this.renderer.compile(this.scene, this.camera); } catch { /* headless/mock context */ }
+        }
+        this.callbacks.onSceneReady?.(true);
+        this.maybeStartDeferredTrees();
       })
       .catch((err) => {
+        if (this.disposed) return;
         console.warn("maquette furniture unavailable, keeping box furniture", err);
+        this.texturesReady = true;
         this.furnReady = true;
-        this.settleReveal();
+        this.furnLoadProgress = 1;
+        if (this.furnSafetyTimer !== null) {
+          window.clearTimeout(this.furnSafetyTimer);
+          this.furnSafetyTimer = null;
+        }
+        this.callbacks.onSceneReady?.(true);
+        this.maybeStartDeferredTrees();
       });
-    // A request that never settles would otherwise keep the whole maquette plaster for ever: give up the hold
-    // after 8 s and show what we have. A late success still rebuilds; `revealPlayed` keeps it from replaying.
-    window.setTimeout(() => {
+
+    // Safety cap: if a request hangs forever, release the plaster hold after 8 s and show what we have.
+    this.furnSafetyTimer = window.setTimeout(() => {
+      this.furnSafetyTimer = null;
       if (this.disposed || this.furnReady) return;
+      this.texturesReady = true;
       this.furnReady = true;
-      this.settleReveal();
-    }, 8000);
+      this.furnLoadProgress = 1;
+      this.callbacks.onSceneReady?.(true);
+      this.maybeStartDeferredTrees();
+    }, this.revealConfig.safetyTimeoutMs);
   }
 
   /** Lazy-load ez-tree (≈4 MB with embedded bark/leaf textures) only when a studio scene first needs trees,
@@ -3002,7 +3319,11 @@ export class SceneView {
       this.content.add(tree);
       return;
     }
-    this.ensureTrees();
+    if (this.shouldDeferTrees()) {
+      this.treesDeferred = true;
+    } else {
+      this.ensureTrees();
+    }
     // Model-maker's tree: a slim dowel trunk and a loose cluster of muted sage puffs. "Jacaranda" stays mostly
     // green with a single dusty pink-grey accent puff, never a saturated purple.
     const trunkH = height * 0.5;
@@ -3116,14 +3437,28 @@ export class SceneView {
       if (t >= 1) this.flight = null;
       this.dirty = true;
     }
-    if (this.reveal) {
-      this.reveal.start ??= now;
-      const t = Math.min((now - this.reveal.start) / GOLD_REVEAL_MS, 1);
-      const e = 1 - Math.pow(1 - t, 2); // fast off the deck, easing as it crests the ridge
-      this.revealU.value = this.reveal.from + (this.reveal.to - this.reveal.from) * e;
-      if (t >= 1) {
-        this.reveal = null;
-        this.revealU.value = GOLD_REVEAL_OFF;
+    if (this.revealState && this.revealState.phase !== "done" && this.revealState.phase !== "idle") {
+      if (this.revealPendingStart) {
+        this.revealPendingStart = false;
+        this.revealState = {
+          ...this.revealState,
+          startTimeMs: now,
+          lastTimeMs: now,
+          fastGlintStartMs: this.revealState.phase === "fast-glint" ? now : this.revealState.fastGlintStartMs,
+        };
+      }
+      const next = stepGoldRevealState(this.revealState, {
+        nowMs: now,
+        loadProgress: this.furnLoadProgress,
+        texturesReady: this.texturesReady,
+        assetsReady: this.furnReady,
+      });
+      this.revealState = next;
+      this.updateRevealVisuals(next);
+      this.notifyRevealPhase(next.phase);
+      if (next.phase === "done") {
+        this.revealState = null;
+        this.maybeStartDeferredTrees();
       }
       this.dirty = true;
     }
@@ -3170,6 +3505,7 @@ export class SceneView {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.interactionLocked) return;
     this.pointers.add(e.pointerId);
     // Only a lone pointer can become a tap; a second finger means a pinch.
     this.down = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
@@ -3180,13 +3516,13 @@ export class SceneView {
     this.pointers.delete(e.pointerId);
     const d = this.down;
     this.down = null;
-    if (!d || d.id !== e.pointerId) return;
+    if (this.interactionLocked || !d || d.id !== e.pointerId) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP_PX) return; // that was a drag
     this.callbacks.onPick(this.roomAt(e.clientX, e.clientY));
   };
   private onPointerCancel = (e: PointerEvent): void => { this.pointers.delete(e.pointerId); this.down = null; };
   private onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerType !== "mouse" || e.buttons !== 0) return;
+    if (this.interactionLocked || e.pointerType !== "mouse" || e.buttons !== 0) return;
     const key = this.roomAt(e.clientX, e.clientY);
     this.setHovered(key);
     this.callbacks.onHover(key, e.clientX, e.clientY);

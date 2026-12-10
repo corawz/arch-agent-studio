@@ -186,6 +186,13 @@ export interface Messages {
   styleGroupAria: string;
   styleStudio: string;
   styleBlocks: string;
+  revealMenuAria: string;
+  revealNormal: string;
+  revealSlow: string;
+  revealFast: string;
+  revealCutscene: string;
+  cutsceneSkip: string;
+  cutsceneLoading: string;
 
   // Token dialog
   tokenTitle: string;
@@ -375,6 +382,13 @@ const EN: Messages = {
   styleGroupAria: "3D render style",
   styleStudio: "Studio",
   styleBlocks: "Blocks",
+  revealMenuAria: "Replay reveal animation",
+  revealNormal: "Normal reveal",
+  revealSlow: "Slow network demo",
+  revealFast: "Fast cache glint",
+  revealCutscene: "Cutscene video",
+  cutsceneSkip: "Skip",
+  cutsceneLoading: "Preparing scene…",
 
   tokenTitle: "Access token required",
   tokenPromptBeforeCode: "This preview is protected. Enter the access token set on the server (",
@@ -595,6 +609,13 @@ const ZH_CN: Messages = {
   styleGroupAria: "三维渲染风格",
   styleStudio: "精模",
   styleBlocks: "色块",
+  revealMenuAria: "重播显影动画",
+  revealNormal: "正常显影",
+  revealSlow: "慢网速演示",
+  revealFast: "秒开掠光",
+  revealCutscene: "过场视频",
+  cutsceneSkip: "跳过",
+  cutsceneLoading: "甘露凝聚中…",
 
   tokenTitle: "需要访问口令",
   tokenPromptBeforeCode: "当前预览已启用口令保护，请输入服务端配置的访问口令（",
@@ -747,6 +768,13 @@ const ZH_TW: Messages = {
   styleGroupAria: "三維渲染風格",
   styleStudio: "精模",
   styleBlocks: "色塊",
+  revealMenuAria: "重播顯影動畫",
+  revealNormal: "正常顯影",
+  revealSlow: "慢網速示範",
+  revealFast: "秒開掠光",
+  revealCutscene: "過場影片",
+  cutsceneSkip: "略過",
+  cutsceneLoading: "甘露凝聚中…",
 
   tokenTitle: "需要存取權杖",
   tokenPromptBeforeCode: "此預覽已受權杖保護，請輸入伺服器端設定的存取權杖（",
