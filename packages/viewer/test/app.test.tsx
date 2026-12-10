@@ -256,14 +256,14 @@ describe("Static Replay page (the bundled real recordings)", () => {
     }
   });
 
-  it("auto-detects browser language without touching localStorage, supports ?lang=, and switches EN/简/繁 + Studio/Blocks", async () => {
+  it("auto-detects browser language without touching localStorage, supports ?lang=, dropdown menu (open/select/Escape/outside click) + Studio/Blocks", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["zh-HK", "en-US"]);
     const v1 = fakeView();
     render(<App mode="replay" replayLoader={shipped} createView={v1.createView} />);
     await waitFor(() => expect(screen.getByTestId("step-counter").textContent).toBe("9 / 9"));
-    expect(document.documentElement.lang).toBe("zh-TW");
+    expect(document.documentElement.lang).toBe("zh-HK");
     expect(screen.getByTestId("mode-badge").textContent).toBe("靜態回放示範");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("雪梨街角咖啡館與獨立書店");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("悉尼街角咖啡館與獨立書店");
     // Auto-detection never writes localStorage.
     expect(window.localStorage.length).toBe(0);
 
@@ -274,16 +274,49 @@ describe("Static Replay page (the bundled real recordings)", () => {
     fireEvent.click(screen.getByRole("button", { name: "精模" }));
     expect(v1.log.styles.at(-1)).toBe("studio");
 
+    // Language dropdown starts closed, opens on trigger click, lists all 4 locales with menuitemradio
+    const trigger = screen.getByTestId("lang-trigger");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.textContent).toContain("繁");
+    expect(screen.queryByTestId("lang-menu")).toBeNull();
+
+    // Open and close with Escape
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByTestId("lang-menu");
+    const items = within(menu).getAllByRole("menuitemradio");
+    expect(items).toHaveLength(4);
+    expect(within(menu).getByRole("menuitemradio", { name: /繁體中文（香港）/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("lang-menu")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    // Open and close by clicking outside
+    fireEvent.click(trigger);
+    expect(screen.getByTestId("lang-menu")).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("lang-menu")).toBeNull();
+
+    // Manual switch to Català updates UI + <html lang="ca"> + localStorage and closes menu
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByTestId("lang-menu")).getByRole("menuitemradio", { name: /Català/ }));
+    expect(screen.queryByTestId("lang-menu")).toBeNull();
+    expect(document.documentElement.lang).toBe("ca");
+    expect(trigger.textContent).toContain("CA");
+    expect(screen.getByTestId("mode-badge").textContent).toBe("Demo de reproducció estàtica");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Cafeteria cantonera i llibreria independent de Sydney");
+    expect(window.localStorage.getItem(LANG_STORAGE_KEY)).toBe("ca");
+
     // Manual switch to 简体中文 writes localStorage and updates everything immediately.
-    const langGroup = within(screen.getByTestId("lang-switch"));
-    fireEvent.click(langGroup.getByRole("button", { name: "简" }));
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByTestId("lang-menu")).getByRole("menuitemradio", { name: /简体中文/ }));
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(screen.getByTestId("mode-badge").textContent).toBe("静态回放演示");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("悉尼街角咖啡馆与独立书店");
     expect(window.localStorage.getItem(LANG_STORAGE_KEY)).toBe("zh-CN");
 
     cleanup();
-    // ?lang=zh-TW overrides the stored zh-CN value cleanly.
+    // ?lang=en overrides the stored zh-CN value cleanly.
     window.history.replaceState(null, "", "/?lang=en");
     const v2 = fakeView();
     render(<App mode="replay" replayLoader={shipped} createView={v2.createView} />);

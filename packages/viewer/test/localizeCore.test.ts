@@ -15,7 +15,7 @@ import type { TraceStep } from "../src/model/steps.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPLAYS_DIR = path.join(HERE, "../replay-public/replays");
 
-describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
+describe("localizeCore — validation issues (all 6 IssueCodes + stair/door)", () => {
   const brokenBuilding: Building = {
     id: "test-b",
     name: "Test Building",
@@ -105,7 +105,7 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
     }
   });
 
-  it("translates the original 6 issue codes (plus the stair/door ones this building trips) accurately into zh-CN and zh-TW preserving room ids and numbers", () => {
+  it("translates all issue codes accurately into zh-CN, zh-HK, and ca preserving room ids and numbers", () => {
     const codes = new Set(report.issues.map((i) => i.code));
     expect(codes).toEqual(
       new Set([
@@ -120,12 +120,12 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
       ]),
     );
 
-    for (const loc of ["zh-CN", "zh-TW"] as const) {
+    for (const loc of ["zh-CN", "zh-HK", "ca"] as const) {
       for (const issue of report.issues) {
         const msg = localizeIssueMessage(issue, loc);
         const sug = localizeIssueSuggestion(issue, loc);
-        expect(msg).not.toBe(issue.message);
-        expect(sug).not.toBe(issue.suggestion);
+        expect(msg, `${loc} msg for ${issue.code}`).not.toBe(issue.message);
+        expect(sug, `${loc} sug for ${issue.code}`).not.toBe(issue.suggestion);
         for (const id of issue.roomIds) {
           expect(msg).toContain(id);
         }
@@ -134,12 +134,26 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
 
     const overlap = report.issues.find((i) => i.code === "ROOM_OVERLAP")!;
     expect(localizeIssueMessage(overlap, "zh-CN")).toContain("重叠");
-    expect(localizeIssueMessage(overlap, "zh-TW")).toContain("重疊");
+    expect(localizeIssueMessage(overlap, "zh-HK")).toContain("重疊");
+    expect(localizeIssueMessage(overlap, "ca")).toContain("se solapen");
     expect(localizeIssueSuggestion(overlap, "zh-CN")).toContain("modify_room");
+    expect(localizeIssueSuggestion(overlap, "ca")).toContain("modify_room");
 
     const oob = report.issues.find((i) => i.code === "OUT_OF_BOUNDS")!;
     expect(localizeIssueMessage(oob, "zh-CN")).toContain("东侧超出 2 m");
-    expect(localizeIssueMessage(oob, "zh-TW")).toContain("東側超出 2 m");
+    expect(localizeIssueMessage(oob, "zh-HK")).toContain("東側超出 2 m");
+    expect(localizeIssueMessage(oob, "zh-HK")).toContain("地塊");
+    expect(localizeIssueMessage(oob, "zh-HK")).not.toContain("基地");
+    expect(localizeIssueMessage(oob, "ca")).toContain("costat est en 2 m");
+
+    // Verify no Taiwan-specific wording leaks in zh-HK core suggestions/messages
+    const allHkCore = report.issues
+      .flatMap((i) => [localizeIssueMessage(i, "zh-HK"), localizeIssueSuggestion(i, "zh-HK")])
+      .join("\n");
+    expect(allHkCore).not.toContain("呼叫");
+    expect(allHkCore).not.toContain("基地");
+    expect(allHkCore).not.toContain("公尺");
+    expect(allHkCore).not.toContain("陣列");
   });
 
   it("falls back to original string for unrecognized custom messages", () => {
@@ -152,12 +166,13 @@ describe("localizeCore — validation issues (all 6 IssueCodes)", () => {
       suggestion: "Custom unrecognized suggestion",
     };
     expect(localizeIssueMessage(custom, "zh-CN")).toBe("Custom unrecognized message");
-    expect(localizeIssueSuggestion(custom, "zh-TW")).toBe("Custom unrecognized suggestion");
+    expect(localizeIssueSuggestion(custom, "zh-HK")).toBe("Custom unrecognized suggestion");
+    expect(localizeIssueSuggestion(custom, "ca")).toBe("Custom unrecognized suggestion");
   });
 });
 
 describe("localizeCore — step summaries & real recordings", () => {
-  it("translates all core ModelingSession step types and refused calls in zh-CN / zh-TW", () => {
+  it("translates all core ModelingSession step types and refused calls in zh-CN / zh-HK / ca", () => {
     const s = new ModelingSession({ now: () => 1700000000000 });
     s.createBuilding({ name: "Test Cafe", width: 14, depth: 10, floorsCount: 2 });
     s.upsertFloor({ level: 1, name: "2F Lounge" });
@@ -175,16 +190,21 @@ describe("localizeCore — step summaries & real recordings", () => {
     for (const step of s.trace) {
       expect(localizeStepSummary(step, "en")).toBe(step.summary);
       expect(localizeStepSummary(step, "zh-CN")).not.toBe(step.summary);
-      expect(localizeStepSummary(step, "zh-TW")).not.toBe(step.summary);
+      expect(localizeStepSummary(step, "zh-HK")).not.toBe(step.summary);
+      expect(localizeStepSummary(step, "ca")).not.toBe(step.summary);
+      expect(localizeStepSummary(step, "zh-HK")).not.toContain("呼叫");
     }
 
     const refused = s.trace.find((st) => !st.ok)!;
     expect(localizeStepDisplay(refused, "en")).toBe(refused.error?.message);
     expect(localizeStepDisplay(refused, "zh-CN")).toContain("已存在");
-    expect(localizeCoreErrorMessage("There is no building yet.", "zh-TW")).toContain("尚未建立");
+    expect(localizeStepDisplay(refused, "zh-HK")).toContain("已存在");
+    expect(localizeStepDisplay(refused, "ca")).toContain("ja existeix");
+    expect(localizeCoreErrorMessage("There is no building yet.", "zh-HK")).toContain("當前尚未建立");
+    expect(localizeCoreErrorMessage("There is no building yet.", "ca")).toBe("Encara no hi ha cap edifici.");
   });
 
-  it("translates every single step summary across all 4 bundled real recordings", () => {
+  it("translates every single step summary across all 4 bundled real recordings in zh-CN, zh-HK, and ca", () => {
     const files = [
       "sydney-corner-cafe.json",
       "urban-courtyard-house.json",
@@ -196,9 +216,11 @@ describe("localizeCore — step summaries & real recordings", () => {
       for (const step of doc.steps) {
         expect(localizeStepSummary(step, "en")).toBe(step.summary);
         const cn = localizeStepSummary(step, "zh-CN");
-        const tw = localizeStepSummary(step, "zh-TW");
+        const hk = localizeStepSummary(step, "zh-HK");
+        const ca = localizeStepSummary(step, "ca");
         expect(cn, `${file} step ${step.stepIndex} zh-CN`).not.toBe(step.summary);
-        expect(tw, `${file} step ${step.stepIndex} zh-TW`).not.toBe(step.summary);
+        expect(hk, `${file} step ${step.stepIndex} zh-HK`).not.toBe(step.summary);
+        expect(ca, `${file} step ${step.stepIndex} ca`).not.toBe(step.summary);
       }
     }
   });
@@ -226,15 +248,19 @@ describe("localizeCore — stair and door-path warnings (P1-1)", () => {
   const issues = validateBuilding(b).issues.filter((i) =>
     ["STAIR_MISSING", "STAIR_MISALIGNED", "SINGLE_STAIR_LARGE_FLOOR", "NO_DOOR_PATH"].includes(i.code));
 
-  it("covers all four codes and translates every message and suggestion", () => {
+  it("covers all four codes and translates every message and suggestion across zh-CN, zh-HK, and ca", () => {
     expect(new Set(issues.map((i) => i.code))).toEqual(
       new Set(["STAIR_MISSING", "STAIR_MISALIGNED", "SINGLE_STAIR_LARGE_FLOOR", "NO_DOOR_PATH"]));
-    for (const loc of ["zh-CN", "zh-TW"] as const) {
+    for (const loc of ["zh-CN", "zh-HK", "ca"] as const) {
       for (const i of issues) {
         const msg = localizeIssueMessage(i, loc);
-        expect(msg, i.message).not.toBe(i.message);
-        expect(localizeIssueSuggestion(i, loc), i.suggestion).not.toBe(i.suggestion);
-        expect(msg).toContain(`第 ${i.floorLevel} `);
+        expect(msg, `${loc}: ${i.message}`).not.toBe(i.message);
+        expect(localizeIssueSuggestion(i, loc), `${loc}: ${i.suggestion}`).not.toBe(i.suggestion);
+        if (loc === "ca") {
+          expect(msg).toContain(`planta ${i.floorLevel}`);
+        } else {
+          expect(msg).toContain(`第 ${i.floorLevel} `);
+        }
         if (i.code === "NO_DOOR_PATH") for (const id of i.roomIds) expect(msg).toContain(id);
       }
     }
@@ -248,7 +274,6 @@ describe("localizeCore — stair and door-path warnings (P1-1)", () => {
         { level: 1, name: "2F", rooms: [room("s1", "stair", 0, 0, 3, 6)] },
       ],
     };
-    // one storey, only an inside door: nothing opens to the outside
     const closed: Building = {
       ...b,
       floors: [{ level: 0, name: "1F", rooms: [room("a", "lobby", 0, 0, 4, 4, [{ id: "d", kind: "door", wall: "east", offset: 1, width: 1 }]), room("c", "office", 4, 0, 4, 4)] }],
@@ -259,7 +284,8 @@ describe("localizeCore — stair and door-path warnings (P1-1)", () => {
     expect(got.find((i) => i.code === "NO_DOOR_PATH")!.details).toEqual({ entrances: [] });
     for (const i of got) {
       expect(localizeIssueMessage(i, "zh-CN")).not.toBe(i.message);
-      expect(localizeIssueMessage(i, "zh-TW")).not.toBe(i.message);
+      expect(localizeIssueMessage(i, "zh-HK")).not.toBe(i.message);
+      expect(localizeIssueMessage(i, "ca")).not.toBe(i.message);
     }
   });
 });

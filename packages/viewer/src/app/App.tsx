@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModelingSession, type RoomPatch, type ValidationIssue } from "@arch-agent-studio/core";
 import { I18nProvider, useI18n } from "../i18n/context.js";
 import { LOCALES, localizeReplayError } from "../i18n/messages.js";
@@ -47,19 +47,86 @@ export interface AppProps {
 
 function LanguageSwitcher() {
   const { locale, setLocale, t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && containerRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onOutside);
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("click", onOutside);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("click", onOutside);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="lang-switch" role="group" aria-label={t.languageSwitcher} data-testid="lang-switch">
-      {LOCALES.map((loc) => (
-        <button
-          key={loc}
-          type="button"
-          aria-pressed={locale === loc}
-          title={t.langName[loc]}
-          onClick={() => setLocale(loc)}
-        >
-          {t.langShort[loc]}
-        </button>
-      ))}
+    <div className="lang-switch" ref={containerRef} data-testid="lang-switch">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="lang-trigger"
+        aria-label={t.languageSwitcher}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        title={t.langName[locale]}
+        data-testid="lang-trigger"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <svg className="lang-globe" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.35" />
+          <ellipse cx="8" cy="8" rx="3" ry="6.25" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M2.2 6h11.6M2.2 10h11.6" fill="none" stroke="currentColor" strokeWidth="1.15" />
+        </svg>
+        <span className="lang-code">{t.langShort[locale]}</span>
+        <svg className="lang-chevron" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div id={menuId} className="lang-menu" role="menu" aria-label={t.languageSwitcher} data-testid="lang-menu">
+          {LOCALES.map((loc) => {
+            const active = locale === loc;
+            return (
+              <button
+                key={loc}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={`lang-option${active ? " is-active" : ""}`}
+                data-locale={loc}
+                onClick={() => {
+                  setLocale(loc);
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+              >
+                <span className="lang-option-name">{t.langName[loc]}</span>
+                <span className="lang-option-check" aria-hidden="true">{active ? "✓" : ""}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
