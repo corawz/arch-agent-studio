@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { ModelingSession, type Building, type RoomPatch, type StepResult, type ValidationIssue } from "@arch-agent-studio/core";
 import { I18nProvider, useI18n } from "../i18n/context.js";
 import { LOCALES, localizeReplayError } from "../i18n/messages.js";
@@ -35,6 +35,7 @@ import { SandboxPanel } from "../components/SandboxPanel.js";
 import { FloorPlan2D } from "../components/FloorPlan2D.js";
 import { CodePanel } from "../components/CodePanel.js";
 import { SandboxGuide } from "../components/SandboxGuide.js";
+import { beginSheetGesture, isSheetExemptTarget, resolveSheetGesture, type SheetGesture } from "../model/sheetGesture.js";
 import { EMPTY_GUIDE_PROGRESS, guideProgressFromSteps, mergeGuideProgress, type GuideProgress } from "../model/sandboxGuide.js";
 import {
   canRedo, canUndo, createHistory, pushHistory, redoHistory, restoreSessionToBuilding, undoHistory,
@@ -284,6 +285,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const [tab, setTab] = useState<Tab>("issues");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [styleMode, setStyleMode] = useState<RenderStyle>("studio");
+  // Free build starts with see-through walls so every edit inside the building shows in 3D. Watch Demo never uses it.
+  const [sandboxTransparent, setSandboxTransparent] = useState(true);
   const view = useRef<ViewHandle>(null);
   const panelBodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -557,6 +560,57 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
       : live.state.status === "need-token" ? t.enterTokenToSeeModel
       : t.connectingPreviewServer;
 
+  // Phone bottom sheet: swipe down to close, swipe up on its header to open (Phase 2.6). Fingers and pens only,
+  // never a mouse. Touch and pointer events are tracked separately: a browser may cancel the pointer when it
+  // starts a scroll while the touch goes on. Whichever finishes first decides.
+  const sheetTouch = useRef<SheetGesture | null>(null);
+  const sheetPointer = useRef<SheetGesture | null>(null);
+  const sheetPress = (target: EventTarget | null, x: number, y: number): SheetGesture | null => {
+    if (isDesktop) return null;
+    const body = panelBodyRef.current;
+    const inBody = !!body && target instanceof Node && body.contains(target);
+    // Anything scrolled under the finger scrolls back first: the body itself or a scroller inside it (the code box).
+    let scrollTop = body?.scrollTop ?? 0;
+    if (inBody) {
+      for (let el = target instanceof Element ? target : (target as Node).parentElement; el && el !== body; el = el.parentElement) {
+        scrollTop = Math.max(scrollTop, el.scrollTop);
+      }
+    }
+    return beginSheetGesture({
+      zone: inBody ? "body" : "header", sheetOpen, scrollTop,
+      exempt: isSheetExemptTarget(target), x, y,
+    });
+  };
+  const sheetRelease = (gesture: SheetGesture | null, x: number, y: number) => {
+    const action = resolveSheetGesture(gesture, { x, y });
+    if (!action) return;
+    sheetTouch.current = null;
+    sheetPointer.current = null;
+    setSheetOpen(action === "open");
+  };
+  const sheetHandlers = isDesktop ? {} : {
+    onTouchStart: (e: ReactTouchEvent<HTMLElement>) => {
+      const p = e.touches.length === 1 ? e.touches[0] : undefined;
+      sheetTouch.current = p ? sheetPress(e.target, p.clientX, p.clientY) : null;
+    },
+    onTouchEnd: (e: ReactTouchEvent<HTMLElement>) => {
+      const p = e.changedTouches[0];
+      const g = sheetTouch.current;
+      sheetTouch.current = null;
+      if (p) sheetRelease(g, p.clientX, p.clientY);
+    },
+    onTouchCancel: () => { sheetTouch.current = null; },
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      sheetPointer.current = e.isPrimary === false || e.pointerType === "mouse" ? null : sheetPress(e.target, e.clientX, e.clientY);
+    },
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
+      const g = sheetPointer.current;
+      sheetPointer.current = null;
+      sheetRelease(g, e.clientX, e.clientY);
+    },
+    onPointerCancel: () => { sheetPointer.current = null; },
+  };
+
   const openTab = (nextTab: Tab) => { if (sheetOpen && tab === nextTab) setSheetOpen(false); else { setTab(nextTab); setSheetOpen(true); } };
 
   const visibleTabs: readonly Tab[] =
@@ -651,12 +705,20 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
           activeCaseId={mode === "replay" && effectiveWorkspace === "replay" ? replay.currentId : null}
           {...(createView ? { createView } : {})}
           {...(viewportEdit ? { edit: viewportEdit } : {})}
+          transparentWalls={sandboxActive && sandboxTransparent}
+          {...(sandboxActive ? { onTransparentWalls: setSandboxTransparent } : {})}
         />
         </div>
         </div>
       </main>
 
-      <aside className="panel" data-tab={tab} aria-label={t.modelDetailsAria}>
+      <aside className="panel" data-tab={tab} aria-label={t.modelDetailsAria} {...sheetHandlers}>
+        {!isDesktop && (
+          <button type="button" className="sheet-handle" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}
+            aria-label={sheetOpen ? t.sheetHandleClose : t.sheetHandleOpen} data-testid="sheet-handle">
+            <span className="sheet-grabber" aria-hidden="true" />
+          </button>
+        )}
         {mode === "replay" && (
           <div className="workspace-switch" role="group" aria-label={t.workspaceModeAria} data-testid="workspace-mode-switch">
             <button
@@ -687,7 +749,11 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
             </button>
           ))}
           <button type="button" className="sheet-toggle" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen} aria-label={sheetOpen ? t.collapsePanel : t.expandPanel}>
-            {sheetOpen ? "▾" : "▴"}
+            <svg className="sheet-chevron" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              {sheetOpen
+                ? <path d="M4 4.5l6 5 6-5M4 10.5l6 5 6-5" />
+                : <path d="M4 9.5l6-5 6 5M4 15.5l6-5 6 5" />}
+            </svg>
           </button>
         </nav>
         <div className="panel-body" ref={panelBodyRef}>

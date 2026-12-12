@@ -306,6 +306,11 @@ export interface Messages {
   codeIntro: string;
   edit3dDragHint: string;
   guideAria: string;
+  // Phase 2.6: sheet handle, x-ray walls.
+  sheetHandleClose: string;
+  sheetHandleOpen: string;
+  xrayLabel: string;
+  xrayTitle: string;
   guideProgress: (step: number, total: number) => string;
   guideStep1: string;
   guideStep2: string;
@@ -583,7 +588,11 @@ const EN: Messages = {
   codeIntro: "Every time you draw or drag, the modeling code is written here live. Copy it and hand it to an AI to keep building.",
   edit3dDragHint: "Drag the blue diamond on the roof to move, drag a dot to resize",
   guideAria: "Beginner guide",
-  guideProgress: (step, total) => `${step}/${total}`,
+  sheetHandleClose: "Close panel (or swipe down)",
+  sheetHandleOpen: "Open panel (or swipe up)",
+  xrayLabel: "X-Ray",
+  xrayTitle: "See-through walls, roof off",
+  guideProgress: (step, total) => `✦ Guide ${step}/${total}`,
   guideStep1: "Step 1: tap a room in the floor plan and drag it aside. Watch the 3D house follow.",
   guideStep2: "Step 2: tap “Draw room” and drag a box on empty ground, or tap “Add door” / “Add window” and tap a wall.",
   guideStep3: "Step 3: look at the modeling code written for you. Copy it and hand it to an AI to keep building.",
@@ -594,7 +603,7 @@ const EN: Messages = {
   guideDoneShort: "Well done, all three steps ✨",
   guideShowCode: "Show me the code",
   guideCollapse: "Hide guide",
-  guideReopen: "? Guide",
+  guideReopen: "✦ Guide",
   tabCode: "Code",
   codeTitle: "Live code",
   codeFormatAria: "Code format",
@@ -939,7 +948,11 @@ const ZH_CN: Messages = {
   codeIntro: "你每画或拖一下，这里都会实时写出建模代码，复制就能发给 AI 接着盖楼。",
   edit3dDragHint: "拖屋顶蓝菱形挪位置，拖圆点调大小",
   guideAria: "新手引导",
-  guideProgress: (step, total) => `${step}/${total}`,
+  sheetHandleClose: "收起面板（也可以向下滑）",
+  sheetHandleOpen: "展开面板（也可以向上滑）",
+  xrayLabel: "透视",
+  xrayTitle: "墙变透明、掀开屋顶，看清里面的房间",
+  guideProgress: (step, total) => `✦ 新手 ${step}/${total}`,
   guideStep1: "第 1 步：点一下平面图里的房间，拖到旁边，看看 3D 房子怎么跟着变",
   guideStep2: "第 2 步：点「画房间」在空地拉个方框，或点「加门 / 加窗」往墙上戳一下",
   guideStep3: "第 3 步：看看自动生成的建模代码——复制就能发给 AI 接着盖楼",
@@ -950,7 +963,7 @@ const ZH_CN: Messages = {
   guideDoneShort: "太棒啦，三步都完成了 ✨",
   guideShowCode: "带我看代码",
   guideCollapse: "收起引导",
-  guideReopen: "? 新手引导",
+  guideReopen: "✦ 新手引导",
   tabCode: "代码",
   codeTitle: "实时代码",
   codeFormatAria: "代码格式",
@@ -1193,7 +1206,11 @@ const ZH_HK: Messages = {
   codeIntro: "你每畫一下或拖一下，這裏都會即時寫出建模代碼，複製就可以交給 AI 繼續建造。",
   edit3dDragHint: "拖屋頂的藍色菱形移位，拖圓點改大小",
   guideAria: "新手指引",
-  guideProgress: (step, total) => `${step}/${total}`,
+  sheetHandleClose: "收起面板（也可以向下掃）",
+  sheetHandleOpen: "展開面板（也可以向上掃）",
+  xrayLabel: "透視",
+  xrayTitle: "牆身變透明、揭開屋頂，看清裏面的房間",
+  guideProgress: (step, total) => `✦ 新手 ${step}/${total}`,
   guideStep1: "第 1 步：點一下平面圖裏的房間，拖到旁邊，看看 3D 房子怎樣跟着變",
   guideStep2: "第 2 步：點「畫房間」在空地拉一個方框，或點「加門 / 加窗」再點一下牆邊",
   guideStep3: "第 3 步：看看自動寫好的建模代碼——複製就可以交給 AI 繼續建造",
@@ -1204,7 +1221,7 @@ const ZH_HK: Messages = {
   guideDoneShort: "做得好，三步都完成了 ✨",
   guideShowCode: "帶我看代碼",
   guideCollapse: "收起指引",
-  guideReopen: "? 新手指引",
+  guideReopen: "✦ 新手指引",
   tabCode: "代碼",
   codeTitle: "即時代碼",
   codeFormatAria: "代碼格式",
@@ -1447,7 +1464,11 @@ const CA: Messages = {
   codeIntro: "Cada cop que dibuixes o arrossegues, aquí s’escriu el codi de modelatge en directe. Copia’l i passa’l a una IA perquè continuï construint.",
   edit3dDragHint: "Arrossega el rombe blau de la coberta per moure, i un punt per canviar la mida",
   guideAria: "Guia per a principiants",
-  guideProgress: (step, total) => `${step}/${total}`,
+  sheetHandleClose: "Plega el panell (o llisca avall)",
+  sheetHandleOpen: "Desplega el panell (o llisca amunt)",
+  xrayLabel: "Raigs X",
+  xrayTitle: "Parets transparents i sense teulada",
+  guideProgress: (step, total) => `✦ Guia ${step}/${total}`,
   guideStep1: "Pas 1: toca una estança de la planta i arrossega-la a un costat. Mira com la casa en 3D la segueix.",
   guideStep2: "Pas 2: toca «Dibuixa estança» i arrossega un rectangle en un lloc buit, o toca «+ Porta» / «+ Finestra» i després una paret.",
   guideStep3: "Pas 3: mira el codi de modelatge que s’ha escrit sol. Copia’l i passa’l a una IA perquè continuï construint.",
@@ -1458,7 +1479,7 @@ const CA: Messages = {
   guideDoneShort: "Molt bé, els tres passos fets ✨",
   guideShowCode: "Ensenya’m el codi",
   guideCollapse: "Amaga la guia",
-  guideReopen: "? Guia",
+  guideReopen: "✦ Guia",
   tabCode: "Codi",
   codeTitle: "Codi en viu",
   codeFormatAria: "Format del codi",

@@ -23,6 +23,8 @@ export interface ViewLike extends ViewHandle {
   replayGoldReveal?(mode?: GoldRevealMode): void;
   /** Optional: direct editing of the selected room. Views without it are simply read-only. */
   setEditMode?(options: EditModeOptions): void;
+  /** Optional: see-through walls with the roof off, so the rooms inside stay visible (free build). */
+  setTransparentWalls?(enabled: boolean): void;
   dispose(): void;
 }
 
@@ -61,6 +63,10 @@ interface Props {
   activeCaseId?: string | null;
   /** Present only in free build; absent means the view is read-only. */
   edit?: ViewportEdit;
+  /** See-through walls. Always false outside free build. */
+  transparentWalls?: boolean;
+  /** Present only in free build: shows the x-ray toggle next to the style switch. */
+  onTransparentWalls?(enabled: boolean): void;
 }
 
 const fmtM = (n: number): string => String(Math.round(n * 100) / 100);
@@ -80,7 +86,7 @@ function prefersReducedMotion(): boolean {
 }
 
 export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
-  { model, selectedKey, styleMode, onStyleMode, onPick, createView = defaultViewFactory, emptyHint, activeCaseId = null, edit },
+  { model, selectedKey, styleMode, onStyleMode, onPick, createView = defaultViewFactory, emptyHint, activeCaseId = null, edit, transparentWalls = false, onTransparentWalls },
   ref,
 ) {
   const { t } = useI18n();
@@ -111,8 +117,8 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   const editRoom = edit && model ? model.rooms.find((r) => r.key === selectedKey && !r.degenerate) ?? null : null;
   const editOn = !!edit && dragEdit && !edit.stale;
   const editGrid = edit?.grid;
-  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid });
-  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid };
+  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls });
+  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls };
 
   const clearCutsceneTimers = useCallback(() => {
     if (fadeTimer.current !== null) {
@@ -251,6 +257,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
           v.setInteractionLocked?.(true);
         }
         v.setStyle?.(latest.current.styleMode);
+        if (latest.current.transparentWalls) v.setTransparentWalls?.(true);
         v.setAriaLabel?.(latest.current.canvasAria);
         v.setModel(latest.current.model, latest.current.selectedKey);
         if (latest.current.editOn) v.setEditMode?.({ enabled: true, ...(latest.current.editGrid !== undefined ? { grid: latest.current.editGrid } : {}) });
@@ -268,6 +275,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   useEffect(() => { view.current?.setModel(model, latest.current.selectedKey); }, [model]);
   useEffect(() => { view.current?.setSelected(selectedKey); }, [selectedKey]);
   useEffect(() => { view.current?.setStyle?.(styleMode); }, [styleMode]);
+  useEffect(() => { view.current?.setTransparentWalls?.(transparentWalls); }, [transparentWalls]);
   useEffect(() => { view.current?.setAriaLabel?.(t.canvasAria); }, [t.canvasAria]);
   useEffect(() => {
     view.current?.setEditMode?.({ enabled: editOn, ...(editGrid !== undefined ? { grid: editGrid } : {}) });
@@ -396,6 +404,11 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
             <button type="button" aria-pressed={styleMode === "studio"} onClick={() => onStyleMode("studio")}>{t.styleStudio}</button>
             <button type="button" aria-pressed={styleMode === "blocks"} onClick={() => onStyleMode("blocks")}>{t.styleBlocks}</button>
           </div>
+          {onTransparentWalls && (
+            <div className="style-switch xray-switch" role="group" aria-label={t.xrayTitle}>
+              <button type="button" aria-pressed={transparentWalls} onClick={() => onTransparentWalls(!transparentWalls)} title={t.xrayTitle} data-testid="xray-toggle">{t.xrayLabel}</button>
+            </div>
+          )}
         </div>
       )}
 

@@ -506,6 +506,10 @@ export class SceneView {
   private readonly reducedMotion: boolean;
 
   private style: RenderStyle = "studio";
+  /** X-ray (free build): see-through walls and upper slabs, roof off. False = the normal rendering, untouched. */
+  private transparentWalls = false;
+  private xrayEdgeMat: THREE.LineBasicMaterial | null = null;
+  private xraySlabMat: THREE.MeshStandardMaterial | null = null;
   /** Real procedural trees (ez-tree), generated once on first studio render and cloned per placement. */
   private treeProtos: THREE.Object3D[] | null = null;
   /** Ground-floor exterior doors found while building openings; used to lay paths and place scale figures. */
@@ -1094,8 +1098,26 @@ export class SceneView {
     return pal;
   }
 
+  /** See-through walls with the roof off, so edits inside the building stay visible. Rebuilds only on a change. */
+  setTransparentWalls(enabled: boolean): void {
+    if (enabled === this.transparentWalls) return;
+    this.transparentWalls = enabled;
+    if (this.model) this.rebuild();
+  }
+
+  /** Crisp room outline for x-ray mode (the usual soft wall line is too faint against see-through walls). */
+  private xrayEdge(): THREE.LineBasicMaterial {
+    if (!this.xrayEdgeMat) {
+      this.xrayEdgeMat = new THREE.LineBasicMaterial({ color: 0x4a463f });
+      this.transientMats.push(this.xrayEdgeMat);
+    }
+    return this.xrayEdgeMat;
+  }
+
   private rebuild(): void {
     this.clearContent();
+    this.xrayEdgeMat = null;
+    this.xraySlabMat = null;
     this.dirty = true;
     this.refreshEditLayer();
     const model = this.model;
@@ -1120,7 +1142,7 @@ export class SceneView {
       for (const box of model.rooms) this.addRoomStudio(box, model, box.floorLevel === highestLevel, palette, shown);
       this.addFacadeLandscape(model, shown, plinthTop, palette);
       this.addTerraces(model, shown, palette);
-      this.addQuoins(model, shown, palette);
+      if (!this.transparentWalls) this.addQuoins(model, shown, palette); // corner stones would float on see-through walls
       this.addContextTrees(model, plinthTop, palette);
       this.addEntourage(model, plinthTop, palette);
       if (model.rooms.length > 0) this.ensureFurniture();
@@ -1397,10 +1419,12 @@ export class SceneView {
       transparent: box.error, opacity: box.error ? 0.6 : 1, depthWrite: !box.error,
       emissive: box.error ? COLORS.error : 0x000000, emissiveIntensity: box.error ? 0.25 : 0,
     });
+    const xray = this.transparentWalls && !box.error;
+    if (xray) { fill.transparent = true; fill.opacity = 0.34; fill.depthWrite = false; }
     const mesh = new THREE.Mesh(this.unitBox, fill);
     mesh.position.set(...box.center);
     mesh.scale.set(...box.size);
-    mesh.castShadow = !box.error;
+    mesh.castShadow = !box.error && !xray;
     mesh.receiveShadow = true;
     mesh.renderOrder = box.error ? 2 : 0;
     mesh.userData.roomKey = box.key;
@@ -1464,14 +1488,23 @@ export class SceneView {
         const w = r.x1 - r.x0;
         const d = r.z1 - r.z0;
         if (w <= 0.05 || d <= 0.05) continue;
-        const slab = new THREE.Mesh(this.unitBox, pal.slabMat);
+        // X-ray: upper slabs turn into faint sheets so the storey below shows through; the ground slab stays solid.
+        const xraySlab = this.transparentWalls && f.level > 0;
+        if (xraySlab && !this.xraySlabMat) {
+          this.xraySlabMat = pal.slabMat.clone();
+          this.xraySlabMat.transparent = true;
+          this.xraySlabMat.opacity = 0.28;
+          this.xraySlabMat.depthWrite = false;
+          this.transientMats.push(this.xraySlabMat);
+        }
+        const slab = new THREE.Mesh(this.unitBox, xraySlab ? this.xraySlabMat! : pal.slabMat);
         slab.scale.set(w, SLAB_THICK, d);
         slab.position.set((r.x0 + r.x1) / 2, slabY, (r.z0 + r.z1) / 2);
-        slab.castShadow = true;
+        slab.castShadow = !xraySlab;
         slab.receiveShadow = true;
         this.content.add(slab);
 
-        const edge = new THREE.LineSegments(this.unitEdges, pal.slabEdgeMat);
+        const edge = new THREE.LineSegments(this.unitEdges, xraySlab ? this.xrayEdge() : pal.slabEdgeMat);
         edge.scale.copy(slab.scale);
         edge.position.copy(slab.position);
         this.content.add(edge);
@@ -1481,11 +1514,12 @@ export class SceneView {
       // storey is read as a plan section: its rooms stay open with dark cut caps instead of a fake roof.
       const allShown = shown.length > 1 || shown.length === model.floors.length;
       // Pent eave (yaoyan): a narrow tiled skirt at this storey's floor line, around the storey below.
-      if (this.roofStyle === "pitched" && f.level > 0 && shown.some((s) => s.level === f.level - 1)) {
+      if (!this.transparentWalls && this.roofStyle === "pitched" && f.level > 0 && shown.some((s) => s.level === f.level - 1)) {
         const below = model.rooms.filter((r) => r.floorLevel === f.level - 1 && !r.degenerate && r.type !== "courtyard");
         this.addPentEave(below, f.elevation + 0.06, pal, this.roofColourway(model));
       }
-      if (f.level === highestLevel && f.level === realTopLevel && allShown) {
+      // X-ray: the roof (and its parapet) stays off so every storey can be seen from above.
+      if (!this.transparentWalls && f.level === highestLevel && f.level === realTopLevel && allShown) {
         const topRooms = model.rooms.filter((r) => r.floorLevel === f.level && !r.degenerate && !r.error && r.type !== "courtyard" && r.type !== "atrium");
         if (this.roofStyle === "pitched") {
           // Roof colour by building character (display-only guess; there is no building-type field yet):
@@ -1804,10 +1838,12 @@ export class SceneView {
       color: maquetteColor.clone(), roughness: 0.84, metalness: 0.02,
       ...(this.plasterTex ? { map: this.plasterTex } : {}),
     });
+    const xray = this.transparentWalls;
+    if (xray) { fill.transparent = true; fill.opacity = 0.26; fill.depthWrite = false; }
     const mesh = new THREE.Mesh(this.unitBox, fill);
     mesh.position.set(...box.center);
     mesh.scale.set(...box.size);
-    mesh.castShadow = true;
+    mesh.castShadow = !xray;
     mesh.receiveShadow = true;
     mesh.userData.roomKey = box.key;
     this.content.add(mesh);
@@ -1815,7 +1851,7 @@ export class SceneView {
     this.fills.set(box.key, { material: fill, base: maquetteColor, error: false });
     if (box.key === this.hoveredKey) this.tint(box.key, true);
 
-    const edges = new THREE.LineSegments(this.unitEdges, selected ? pal.selectedEdgeMat : pal.softEdgeMat);
+    const edges = new THREE.LineSegments(this.unitEdges, selected ? pal.selectedEdgeMat : xray ? this.xrayEdge() : pal.softEdgeMat);
     edges.position.copy(mesh.position);
     edges.scale.copy(mesh.scale);
     edges.renderOrder = 3;
@@ -1848,6 +1884,9 @@ export class SceneView {
         color: wallColor.clone(), roughness: 0.95, metalness: 0,
         ...(this.plasterTex ? { map: this.plasterTex } : {}),
       });
+    // X-ray: the walls become faint glass (and cast no shadow) so the rooms behind and below stay readable.
+    const xray = this.transparentWalls;
+    if (xray) { fill.transparent = true; fill.opacity = 0.26; fill.depthWrite = false; }
     this.fills.set(box.key, { material: fill, base: wallColor, error: false });
 
     const pick = new THREE.Mesh(this.unitBox, pal.pickMat);
@@ -1861,7 +1900,7 @@ export class SceneView {
       const m = new THREE.Mesh(this.unitBox, mat);
       m.scale.set(sx, sy, sz);
       m.position.set(px, py, pz);
-      m.castShadow = shadow;
+      m.castShadow = shadow && !(xray && mat === fill);
       m.receiveShadow = true;
       m.userData.roomKey = box.key;
       this.content.add(m);
@@ -1957,7 +1996,9 @@ export class SceneView {
     const realTop = Math.max(...model.floors.map((f) => f.level));
     // A single-floor filter always reads as a plan section, even on the top storey.
     const exposed = shown.length === 1 || (!covered && box.floorLevel !== realTop);
-    if (exposed) {
+    if (xray) {
+      // Lid off: no ceiling and no cut caps, the outline below marks the walls.
+    } else if (exposed) {
       const capH = 0.02;
       const capY = yt + capH / 2;
       piece(cx, capY, cz - d / 2 + T / 2, w, capH, T, pal.sectionCutMat, false);
@@ -1972,7 +2013,7 @@ export class SceneView {
 
     if (box.key === this.hoveredKey) this.tint(box.key, true);
 
-    const edges = new THREE.LineSegments(this.unitEdges, selected ? pal.selectedEdgeMat : pal.softEdgeMat);
+    const edges = new THREE.LineSegments(this.unitEdges, selected ? pal.selectedEdgeMat : xray ? this.xrayEdge() : pal.softEdgeMat);
     edges.position.set(cx, cy, cz);
     edges.scale.set(w, h, d);
     edges.renderOrder = 3;
@@ -2361,7 +2402,7 @@ export class SceneView {
     frame.renderOrder = 3;
     this.content.add(frame);
 
-    if (isTopFloor && box.size[0] >= 2 && box.size[2] >= 2) {
+    if (isTopFloor && !this.transparentWalls && box.size[0] >= 2 && box.size[2] >= 2) { // x-ray: no skylight ribs left floating
       const topY = box.center[1] + box.size[1] / 2 + 0.025;
       const ribs = 3;
       for (let i = 1; i < ribs; i++) {
@@ -2896,7 +2937,7 @@ export class SceneView {
           this.placeKit(planter, ppx, ppz, top, planter.size[1], longX ? 0 : Math.PI / 2, 9);
         }
       }
-      if (topFloor && (openX0 || openX1 || openZ0 || openZ1)) this.addGlassCanopy(Y, topFloor.f, topFloor.top, { openX0, openX1, openZ0, openZ1 }, steel(), () => {
+      if (topFloor && !this.transparentWalls && (openX0 || openX1 || openZ0 || openZ1)) this.addGlassCanopy(Y, topFloor.f, topFloor.top, { openX0, openX1, openZ0, openZ1 }, steel(), () => {
         if (!roofGlass) {
           roofGlass = new THREE.MeshStandardMaterial({ color: 0xd6e8ee, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide });
           this.transientMats.push(roofGlass);

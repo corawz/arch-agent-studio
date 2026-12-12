@@ -12,6 +12,7 @@ import { useI18n } from "../i18n/context.js";
 import { fitLabel, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import { buildSceneModel, type RoomBox } from "../model/sceneModel.js";
 import { generateUniqueRoomId, type SandboxRoomInput } from "../model/sandbox.js";
+import { LOUPE_ZOOM, computeLoupeLayout, computeLoupeViewBox } from "../model/loupe.js";
 import {
   DEFAULT_OPENING_WIDTH, RESIZE_HANDLES, addRoomOpening, createPlanViewport, deleteRoomOpening, handlePositions,
   hitTestPlan, moveRoomOpening, moveRoomRect, openingSegment, pixelToPlan, pixelsToMetres, placeOpeningAt, planToPixel,
@@ -67,8 +68,14 @@ type Drag =
   | { kind: "resize"; pointerId: number; roomId: string; handle: ResizeHandle; origin: PlanRect; preview: EditResult | null }
   | { kind: "draw"; pointerId: number; start: PlanPoint; preview: EditResult | null }
   | { kind: "opening"; pointerId: number; roomId: string; openingId: string; preview: Opening[] | null }
-  | { kind: "place"; pointerId: number; openingKind: "door" | "window" }
+  | { kind: "place"; pointerId: number; openingKind: "door" | "window"; preview: PlacePreview | null }
   | { kind: "pan"; pointerId: number; startPx: number; startPy: number; panX: number; panY: number };
+
+/** Where a door/window being aimed would land: shown while the pointer is held down with the door/window tool. */
+interface PlacePreview { roomId: string; wall: Opening["wall"]; offset: number; width: number }
+
+/** A finger (or pen) on the canvas, in canvas pixels. Mouse drags never have one, so they never get a loupe. */
+interface Finger { px: number; py: number; downPx: number; downPy: number; moved: boolean }
 
 const css = (c: readonly number[]) => `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(" ")})`;
 const fmt = (n: number) => String(round2(n));
@@ -141,6 +148,8 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const setDrag = useCallback((d: Drag | null) => { dragRef.current = d; setDragState(d); }, []);
+  // Only set while a touch/pen drag is in progress; it positions the loupe.
+  const [finger, setFinger] = useState<Finger | null>(null);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -195,10 +204,11 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     ...(excludeRoomId !== undefined ? { excludeRoomId } : {}),
   }), [snap, footprint, rooms]);
 
-  const toPlan = (e: { clientX: number; clientY: number }): PlanPoint => {
+  const toCanvas = (e: { clientX: number; clientY: number }): { px: number; py: number } => {
     const rect = svgRef.current?.getBoundingClientRect();
-    return pixelToPlan(vp, { px: e.clientX - (rect?.left ?? 0), py: e.clientY - (rect?.top ?? 0) });
+    return { px: e.clientX - (rect?.left ?? 0), py: e.clientY - (rect?.top ?? 0) };
   };
+  const toPlan = (e: { clientX: number; clientY: number }): PlanPoint => pixelToPlan(vp, toCanvas(e));
 
   // ---------------------------------------------------------------- commands
 
@@ -227,7 +237,8 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     return zoom === 1 ? { zoom: 1, panX: 0, panY: 0 } : { zoom, panX: v.panX * (zoom / v.zoom), panY: v.panY * (zoom / v.zoom) };
   });
 
-  const placeOpening = (kind: "door" | "window", at: PlanPoint) => {
+  /** The wall spot a door/window dropped at this point would take, or why there is none. */
+  const findPlacement = (kind: "door" | "window", at: PlanPoint): { target: Room; wall: Opening["wall"]; offset: number; width: number } | { error: string } => {
     const reach = pixelsToMetres(vp, PICK_RADIUS_PX * 2);
     let target: Room | null = null;
     let best = Infinity;
@@ -236,11 +247,18 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
       const d = projectPointToWall(r, at).distance;
       if (d < best) { best = d; target = r; }
     }
-    if (!target) { setNotice(t.planNoWall); return; }
+    if (!target) return { error: t.planNoWall };
     const wall = projectPointToWall(target, at).wall;
     const width = Math.min(DEFAULT_OPENING_WIDTH[kind], wallLength(target, wall));
     const spot = placeOpeningAt(target, at, width, { avoidOverlap: true, ...(snap !== 0 ? { grid: snap } : {}) });
-    if (spot.overlaps || width <= 0) { setNotice(t.planNoFreeSpot); return; }
+    if (spot.overlaps || width <= 0) return { error: t.planNoFreeSpot };
+    return { target, wall: spot.wall, offset: spot.offset, width };
+  };
+
+  const placeOpening = (kind: "door" | "window", at: PlanPoint) => {
+    const spot = findPlacement(kind, at);
+    if ("error" in spot) { setNotice(spot.error); return; }
+    const { target, width } = spot;
     const openings = addRoomOpening(target, { kind, wall: spot.wall, offset: spot.offset, width });
     p.onUpdateRoom(floorLevel, target.id, { openings });
     p.onSelectRoom(target.id);
@@ -262,10 +280,21 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     setNotice(null);
     const at = toPlan(e);
     const pointerId = e.pointerId;
+    if (e.pointerType === "touch" || e.pointerType === "pen") {
+      const c = toCanvas(e);
+      setFinger({ px: c.px, py: c.py, downPx: c.px, downPy: c.py, moved: false });
+    } else {
+      setFinger(null);
+    }
     try { e.currentTarget.setPointerCapture?.(pointerId); } catch { /* not capturable (synthetic event): the drag still works inside the canvas */ }
 
     if (tool === "draw") { setDrag({ kind: "draw", pointerId, start: at, preview: null }); return; }
-    if (tool === "door" || tool === "window") { setDrag({ kind: "place", pointerId, openingKind: tool }); return; }
+    if (tool === "door" || tool === "window") {
+      // The landing spot is known from the press on, so the loupe never opens empty over a wall.
+      const spot = findPlacement(tool, at);
+      setDrag({ kind: "place", pointerId, openingKind: tool, preview: "error" in spot ? null : { roomId: spot.target.id, wall: spot.wall, offset: spot.offset, width: spot.width } });
+      return;
+    }
 
     const hit = hitTestPlan(rooms, at, { ...(selectedRoom ? { selectedRoomId: selectedRoom.id } : {}), tolerance: pixelsToMetres(vp, PICK_RADIUS_PX) });
     const room = hit ? rooms.find((r) => r.id === hit.roomId) : undefined;
@@ -297,6 +326,10 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     const at = toPlan(e);
+    if (e.pointerType === "touch" || e.pointerType === "pen") {
+      const c = toCanvas(e);
+      setFinger((f) => (f ? { ...f, px: c.px, py: c.py, moved: f.moved || Math.hypot(c.px - f.downPx, c.py - f.downPy) >= TAP_SLOP_PX } : f));
+    }
     switch (d.kind) {
       case "move": {
         const dx = at.x - d.start.x, dy = at.y - d.start.y;
@@ -323,8 +356,12 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
       case "pan":
         if (view.zoom > 1) setView((v) => ({ ...v, panX: d.panX + e.clientX - d.startPx, panY: d.panY + e.clientY - d.startPy }));
         return;
-      case "place":
+      case "place": {
+        // Held down and dragged: show where the door/window would land. Nothing is written before release.
+        const spot = findPlacement(d.openingKind, at);
+        setDrag({ ...d, preview: "error" in spot ? null : { roomId: spot.target.id, wall: spot.wall, offset: spot.offset, width: spot.width } });
         return;
+      }
     }
   };
 
@@ -409,7 +446,8 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   const guides: SnapGuide[] = preview?.guides ?? [];
   const selectedShown = selectedRoom ? shown(selectedRoom) : null;
 
-  const renderOpening = (r: Room, o: Opening, invalid: boolean) => {
+  // `bare` is the copy inside the loupe: same shapes, no test ids and no labels.
+  const renderOpening = (r: Room, o: Opening, invalid: boolean, bare = false) => {
     const seg = openingSegment(r, o);
     const a = px(seg.a), b = px(seg.b);
     const horizontal = o.wall === "south" || o.wall === "north";
@@ -420,7 +458,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const active = selectedRoom?.id === r.id && openingId === o.id;
     const cls = `plan-opening plan-${o.kind}${invalid ? " is-error" : ""}${active ? " is-selected" : ""}`;
     return (
-      <g key={o.id} className={cls} data-testid={`plan-opening-${r.id}-${o.id}`} data-kind={o.kind} data-wall={o.wall} data-offset={o.offset}>
+      <g key={o.id} className={cls} {...(bare ? {} : { "data-testid": `plan-opening-${r.id}-${o.id}`, "data-kind": o.kind, "data-wall": o.wall, "data-offset": o.offset })}>
         <line className="plan-opening-gap" x1={a.px} y1={a.py} x2={b.px} y2={b.py} />
         {o.kind === "door" ? (
           <>
@@ -437,7 +475,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     );
   };
 
-  const renderRoom = (room: Room) => {
+  const renderRoom = (room: Room, bare = false) => {
     const r = shown(room);
     const box = boxes.get(room.id);
     const nw = px({ x: r.x, y: r.y + r.depth });
@@ -447,6 +485,14 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const invalidOpenings = new Set((box?.openings ?? []).filter((o) => o.invalid).map((o) => o.id));
     const cx = nw.px + w / 2, cy = nw.py + h / 2;
     const roomy = w >= 74 && h >= 46;
+    if (bare) {
+      return (
+        <g key={room.id} className={`plan-room${error ? " is-error" : ""}${isSelected ? " is-selected" : ""}`}>
+          <rect className="plan-room-fill" x={nw.px} y={nw.py} width={w} height={h} fill={box ? css(box.color) : "#d9d5cb"} />
+          {(r.openings ?? []).map((o) => renderOpening(r, o, invalidOpenings.has(o.id), true))}
+        </g>
+      );
+    }
     return (
       <g key={room.id} className={`plan-room${error ? " is-error" : ""}${isSelected ? " is-selected" : ""}`}
         data-testid={`plan-room-${room.id}`} data-error={error ? "true" : "false"} data-selected={isSelected ? "true" : "false"}>
@@ -465,6 +511,72 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
       </g>
     );
   };
+
+  // The door/window being aimed (pointer held down with the door/window tool).
+  const placeSeg = (() => {
+    if (drag?.kind !== "place" || !drag.preview) return null;
+    const room = rooms.find((r) => r.id === drag.preview!.roomId);
+    if (!room) return null;
+    const seg = openingSegment(room, drag.preview);
+    return { a: px(seg.a), b: px(seg.b), kind: drag.openingKind };
+  })();
+
+  // ---------------------------------------------------------------- touch loupe
+  // A finger covers the spot it aims at: while one drags, a magnifier floats beside it. Never for a mouse.
+  const loupe = (() => {
+    if (!drag || !finger || drag.kind === "pan") return null;
+    const at = { px: finger.px, py: finger.py };
+    let focus = at;
+    let readout = "";
+    const size2 = (r: PlanRect) => `${fmt(r.width)} × ${fmt(r.depth)} m`;
+    switch (drag.kind) {
+      case "draw": {
+        const r = drag.preview;
+        if (r) {
+          // The corner being dragged: the one away from where the drag began.
+          const cx = Math.abs(r.x - drag.start.x) > Math.abs(r.x + r.width - drag.start.x) ? r.x : r.x + r.width;
+          const cy = Math.abs(r.y - drag.start.y) > Math.abs(r.y + r.depth - drag.start.y) ? r.y : r.y + r.depth;
+          focus = px({ x: cx, y: cy });
+          readout = size2(r);
+        } else {
+          readout = `(${fmt(drag.start.x)}, ${fmt(drag.start.y)}) m`;
+        }
+        break;
+      }
+      case "resize": {
+        const r = drag.preview ?? drag.origin;
+        focus = px(handlePositions(r)[drag.handle]);
+        readout = size2(r);
+        break;
+      }
+      case "move": {
+        if (!drag.preview) return null; // still a tap
+        readout = `(${fmt(drag.preview.x)}, ${fmt(drag.preview.y)}) m`;
+        break;
+      }
+      case "opening": {
+        if (!finger.moved) return null; // a tap only selects the door/window
+        const room = rooms.find((r) => r.id === drag.roomId);
+        const o = (drag.preview ?? room?.openings)?.find((x) => x.id === drag.openingId);
+        if (!room || !o) return null;
+        const seg = openingSegment(room, o);
+        focus = px({ x: (seg.a.x + seg.b.x) / 2, y: (seg.a.y + seg.b.y) / 2 });
+        readout = `${fmt(o.offset)} m`;
+        break;
+      }
+      case "place": {
+        if (placeSeg && drag.preview) {
+          focus = { px: (placeSeg.a.px + placeSeg.b.px) / 2, py: (placeSeg.a.py + placeSeg.b.py) / 2 };
+          readout = `${fmt(drag.preview.offset)} m`;
+        } else {
+          readout = "—";
+        }
+        break;
+      }
+    }
+    const layout = computeLoupeLayout({ canvas: size, finger: at });
+    return { layout, focus, readout, box: computeLoupeViewBox(focus, layout.radius * 2, LOUPE_ZOOM) };
+  })();
 
   const hint = tool === "select" ? t.planHintSelect : tool === "draw" ? t.planHintDraw : tool === "door" ? t.planHintDoor : t.planHintWindow;
   const tools: readonly { id: PlanTool; label: string }[] = [
@@ -555,13 +667,17 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
             <text className="plan-ruler" x={(sw.px + ne.px) / 2} y={sw.py + 16} textAnchor="middle" data-testid="plan-ruler-width">{`${fmt(footprint.width)} m`}</text>
             <text className="plan-ruler" x={sw.px - 10} y={(sw.py + ne.py) / 2} textAnchor="middle" transform={`rotate(-90 ${sw.px - 10} ${(sw.py + ne.py) / 2})`} data-testid="plan-ruler-depth">{`${fmt(footprint.depth)} m`}</text>
 
-            {rooms.filter((r) => r.id !== p.selectedRoomId).map(renderRoom)}
+            {rooms.filter((r) => r.id !== p.selectedRoomId).map((r) => renderRoom(r))}
             {selectedRoom && renderRoom(selectedRoom)}
 
             {drag?.kind === "draw" && preview && (() => {
               const nw = px({ x: preview.x, y: preview.y + preview.depth });
               return <rect className="plan-draw-preview" data-testid="plan-draw-preview" x={nw.px} y={nw.py} width={preview.width * vp.scale} height={preview.depth * vp.scale} />;
             })()}
+
+            {placeSeg && (
+              <line className={`plan-place-preview plan-place-${placeSeg.kind}`} data-testid="plan-place-preview" x1={placeSeg.a.px} y1={placeSeg.a.py} x2={placeSeg.b.px} y2={placeSeg.b.py} />
+            )}
 
             {selectedShown && (() => {
               const nw = px({ x: selectedShown.x, y: selectedShown.y + selectedShown.depth });
@@ -595,6 +711,41 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
               );
             })()}
           </svg>
+        )}
+        {floor && loupe && (
+          <div className="plan-loupe" aria-hidden="true" data-testid="plan-loupe" data-kind={drag?.kind} data-placement={loupe.layout.placement}
+            style={{ left: loupe.layout.cx - loupe.layout.radius, top: loupe.layout.cy - loupe.layout.radius, width: loupe.layout.radius * 2, height: loupe.layout.radius * 2 }}>
+            <svg className="plan-loupe-svg" width={loupe.layout.radius * 2} height={loupe.layout.radius * 2}
+              viewBox={`${loupe.box.x} ${loupe.box.y} ${loupe.box.width} ${loupe.box.height}`}>
+              <rect className="plan-loupe-bg" x={loupe.box.x} y={loupe.box.y} width={loupe.box.width} height={loupe.box.height} />
+              <g className="plan-grid">
+                {gridLines(footprint.width, vp.scale * LOUPE_ZOOM).map((v) => { const a = px({ x: v, y: 0 }); return <line key={`x${v}`} x1={a.px} y1={sw.py} x2={a.px} y2={ne.py} />; })}
+                {gridLines(footprint.depth, vp.scale * LOUPE_ZOOM).map((v) => { const a = px({ x: 0, y: v }); return <line key={`y${v}`} x1={sw.px} y1={a.py} x2={ne.px} y2={a.py} />; })}
+              </g>
+              <rect className="plan-footprint" x={sw.px} y={ne.py} width={Math.max(0, ne.px - sw.px)} height={Math.max(0, sw.py - ne.py)} />
+              {rooms.filter((r) => r.id !== p.selectedRoomId).map((r) => renderRoom(r, true))}
+              {selectedRoom && renderRoom(selectedRoom, true)}
+              {drag?.kind === "draw" && preview && (() => {
+                const nw = px({ x: preview.x, y: preview.y + preview.depth });
+                return <rect className="plan-draw-preview" x={nw.px} y={nw.py} width={preview.width * vp.scale} height={preview.depth * vp.scale} />;
+              })()}
+              {placeSeg && <line className={`plan-place-preview plan-place-${placeSeg.kind}`} x1={placeSeg.a.px} y1={placeSeg.a.py} x2={placeSeg.b.px} y2={placeSeg.b.py} />}
+              {selectedShown && (() => {
+                const nw = px({ x: selectedShown.x, y: selectedShown.y + selectedShown.depth });
+                return <rect className="plan-selection-outline" x={nw.px} y={nw.py} width={Math.max(0, selectedShown.width * vp.scale)} height={Math.max(0, selectedShown.depth * vp.scale)} />;
+              })()}
+              <g className="plan-guides">
+                {guides.map((g, i) => g.axis === "x"
+                  ? <line key={i} x1={px({ x: g.value, y: 0 }).px} y1={loupe.box.y} x2={px({ x: g.value, y: 0 }).px} y2={loupe.box.y + loupe.box.height} />
+                  : <line key={i} x1={loupe.box.x} y1={px({ x: 0, y: g.value }).py} x2={loupe.box.x + loupe.box.width} y2={px({ x: 0, y: g.value }).py} />)}
+              </g>
+              <g className="plan-loupe-cross">
+                <line x1={loupe.focus.px - 7} y1={loupe.focus.py} x2={loupe.focus.px + 7} y2={loupe.focus.py} />
+                <line x1={loupe.focus.px} y1={loupe.focus.py - 7} x2={loupe.focus.px} y2={loupe.focus.py + 7} />
+              </g>
+            </svg>
+            <span className="plan-loupe-readout" data-testid="plan-loupe-readout">{loupe.readout}</span>
+          </div>
         )}
       </div>
 

@@ -261,7 +261,7 @@ describe("Phase 2.5: three-step beginner guide", () => {
     const s = await openSandbox("zh-CN");
     expect(guide().getAttribute("data-step")).toBe("1");
     expect(guide().textContent).toContain("第 1 步");
-    expect(screen.getByTestId("sandbox-guide-progress").textContent).toBe("1/3");
+    expect(screen.getByTestId("sandbox-guide-progress").textContent).toBe("✦ 新手 1/3");
     expect(screen.queryByTestId("sandbox-guide-show-code")).toBeNull();
     expect(screen.queryByTestId("sandbox-guide-reopen")).toBeNull();
     expect(document.querySelector("[aria-modal='true'], dialog[open]")).toBeNull();
@@ -291,7 +291,7 @@ describe("Phase 2.5: three-step beginner guide", () => {
 
     fireEvent.click(screen.getByTestId("sandbox-guide-collapse"));
     expect(screen.queryByTestId("sandbox-guide")).toBeNull();
-    expect(screen.getByTestId("sandbox-guide-reopen").textContent).toBe("? 新手引导");
+    expect(screen.getByTestId("sandbox-guide-reopen").textContent).toBe("✦ 新手引导");
     fireEvent.click(screen.getByTestId("sandbox-guide-reopen"));
     expect(guide().getAttribute("data-step")).toBe("done"); // progress kept
     expect(screen.queryByTestId("sandbox-guide-reopen")).toBeNull();
