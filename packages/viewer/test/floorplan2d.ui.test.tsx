@@ -13,6 +13,11 @@ import { planToPixel } from "../src/model/floorplan2d.js";
 import type { RoomBox, SceneModel } from "../src/model/sceneModel.js";
 import { sampleSession } from "./helpers.js";
 
+/** Phase 2.5: the rarely used plan tools live in the "More" row; open it before using one of them. */
+function openMore(): void {
+  if (!screen.queryByTestId("plan-more-menu")) fireEvent.click(screen.getByTestId("plan-more-toggle"));
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -83,6 +88,7 @@ const geometry = (r: RoomBox | undefined) => r && { x: r.x, y: r.y, width: r.wid
 /** A new empty floor to draw on (level 2), with one room drawn at (1, 1) 4 x 3 m. */
 async function openWithDrawnRoom() {
   const s = await openSandbox();
+  openMore();
   fireEvent.click(screen.getByTestId("plan-add-floor"));
   tool("draw");
   drag([1, 1], [5, 4]);
@@ -116,6 +122,7 @@ describe("WP2: 2D floor plan in the sandbox", () => {
 
   it("2. dragging a box draws a room: it is in the session, selected, and in the 3D model at once", async () => {
     const { rooms3d, room3d } = await openSandbox();
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor"));
     expect(planRoomIds()).toEqual([]);
     tool("draw");
@@ -169,6 +176,7 @@ describe("WP2: 2D floor plan in the sandbox", () => {
     fireEvent.click(screen.getByTestId("plan-rotate-cw"));
     const turned = geometry(room3d(id))!;
     expect([turned.width, turned.depth]).toEqual([4, 7]);
+    openMore();
     fireEvent.click(screen.getByTestId("plan-rotate-ccw"));
     expect(geometry(room3d(id))).toEqual({ x: 2, y: 2, width: 7, depth: 4 });
 
@@ -224,6 +232,7 @@ describe("WP2: 2D floor plan in the sandbox", () => {
 
   it("4b. tapping where there is no wall places nothing and says why", async () => {
     await openSandbox();
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor")); // an empty floor
     const steps = traceSteps();
     tool("door");
@@ -305,6 +314,7 @@ describe("WP2: 2D floor plan in the sandbox", () => {
     expect(floorSelect().value).toBe("0");
     expect(new Set(rooms3d().map((r) => r.floorLevel))).toEqual(new Set([0, 1])); // all floors in 3D to begin with
 
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor"));
     expect(Array.from(floorSelect().options).map((o) => o.textContent)).toEqual(["1F Café", "2F Studio", "Floor 3"]);
     expect(floorSelect().value).toBe("2");
@@ -363,6 +373,7 @@ describe("WP2: 2D floor plan in the sandbox", () => {
   it("8. red lines: nothing is stored while editing, and the plan speaks the chosen language", async () => {
     window.history.replaceState(null, "", "/?lang=zh-HK");
     await openSandbox();
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor"));
     tool("draw");
     drag([1, 1], [5, 4]);
@@ -417,6 +428,7 @@ describe("WP2: review regressions", () => {
     expect([turned.x, turned.y, turned.width, turned.depth]).toEqual([-0.5, 0.5, 6, 5]); // same centre, sides swapped
     expect(turned.openings.find((o) => o[0] === "s-door")?.[1]).toBe("west"); // the door turns with its wall
     expect(screen.getByTestId("plan-opening-f1-lobby-s-door").getAttribute("data-wall")).toBe("west");
+    openMore();
     fireEvent.click(screen.getByTestId("plan-rotate-ccw"));
     expect(lobby()).toEqual(before);
   });
@@ -425,6 +437,7 @@ describe("WP2: review regressions", () => {
     const { room3d } = await openSandbox();
     tap(14, 9.5); // the WC
     expect(screen.getByTestId("plan-room-f1-wc").getAttribute("data-selected")).toBe("true");
+    openMore();
     fireEvent.keyDown(screen.getByTestId("plan-snap"), { key: "Backspace" });
     fireEvent.keyDown(screen.getByTestId("plan-floor"), { key: "Delete" });
     expect(room3d("f1-wc")).toBeTruthy();
@@ -439,24 +452,33 @@ describe("WP2: review regressions", () => {
   it("the tool, snap step and zoom survive a look at the 3D view", async () => {
     await openSandbox();
     tool("window");
+    openMore();
     fireEvent.change(screen.getByTestId("plan-snap"), { target: { value: "0.5" } });
+    openMore();
     fireEvent.click(screen.getByTestId("plan-zoom-in"));
     fireEvent.click(screen.getByTestId("stage-view-3d"));
     fireEvent.click(screen.getByTestId("stage-view-2d"));
     expect(screen.getByTestId("floorplan-2d").getAttribute("data-tool")).toBe("window");
+    openMore();
     expect((screen.getByTestId("plan-snap") as HTMLSelectElement).value).toBe("0.5");
+    openMore();
     expect((screen.getByTestId("plan-zoom-out") as HTMLButtonElement).disabled).toBe(false);
+    openMore();
     fireEvent.click(screen.getByTestId("plan-fit"));
+    openMore();
     expect((screen.getByTestId("plan-zoom-out") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("snap step: 0.5 m rounds a drawn room to half metres, off keeps the raw size", async () => {
     const { room3d } = await openSandbox();
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor"));
     tool("draw");
+    openMore();
     fireEvent.change(screen.getByTestId("plan-snap"), { target: { value: "0.5" } });
     drag([2.1, 2.2], [5.2, 4.9]);
     expect(geometry(room3d(planRoomIds()[0]!))).toEqual({ x: 2, y: 2, width: 3, depth: 3 });
+    openMore();
     fireEvent.change(screen.getByTestId("plan-snap"), { target: { value: "0" } });
     drag([8, 2], [10.3, 3.1]);
     const free = room3d(planRoomIds().find((id) => room3d(id)!.x > 7)!)!;

@@ -18,6 +18,11 @@ import type { RoomBox, SceneModel } from "../src/model/sceneModel.js";
 import type { EditModeOptions, SceneViewCallbacks } from "../src/three/SceneView.js";
 import { sampleSession } from "./helpers.js";
 
+/** Phase 2.5: the rarely used plan tools live in the "More" row; open it before using one of them. */
+function openMore(): void {
+  if (!screen.queryByTestId("plan-more-menu")) fireEvent.click(screen.getByTestId("plan-more-toggle"));
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -98,6 +103,7 @@ const pick3d = (s: { cb(): SceneViewCallbacks }, key: string | null) => act(() =
 /** Draw a 4 x 3 m room at (1, 1) on a new empty floor, then press an empty spot so nothing is selected. */
 async function openWithDrawnRoom() {
   const s = await openSandbox();
+  openMore();
   fireEvent.click(screen.getByTestId("plan-add-floor"));
   fireEvent.click(screen.getByTestId("plan-tool-draw"));
   drag([1, 1], [5, 4]);
@@ -340,6 +346,7 @@ describe("WP3: code panel details found in review", () => {
 
   it("adding a floor marks its upsert_floor line in the whole-building code", async () => {
     await openSandbox();
+    openMore();
     fireEvent.click(screen.getByTestId("plan-add-floor"));
     const latest = marked("latest");
     expect(latest).toHaveLength(1);

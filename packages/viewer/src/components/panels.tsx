@@ -3,6 +3,7 @@ import type { ValidationIssue, ValidationReport } from "@arch-agent-studio/core"
 import { useI18n } from "../i18n/context.js";
 import { localizeIssueMessage, localizeIssueSuggestion, localizeStepDisplay } from "../i18n/localizeCore.js";
 import { localizeReplayError } from "../i18n/messages.js";
+import { localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import { findErrorRepairPair } from "../model/compare.js";
 import { describeSize, type FloorFilter, type FloorSlab, type RoomBox } from "../model/sceneModel.js";
 import type { TraceStep } from "../model/steps.js";
@@ -42,7 +43,7 @@ export function FloorControls(p: { floors: FloorSlab[]; floorFilter: FloorFilter
         <button type="button" className="chip" aria-pressed={p.floorFilter === "all"} onClick={() => p.onFilter("all")}>{t.allFloors}</button>
         {ordered.map((f) => (
           <button type="button" key={f.level} className="chip" aria-pressed={p.floorFilter === f.level} onClick={() => p.onFilter(f.level)} title={t.roomsTooltip(f.roomCount)}>
-            {f.name}{f.errorCount > 0 && <span className="chip-flag" aria-label={t.floorErrorsAria(f.errorCount)}>{f.errorCount}</span>}
+            {localizeFloorName(f, t)}{f.errorCount > 0 && <span className="chip-flag" aria-label={t.floorErrorsAria(f.errorCount)}>{f.errorCount}</span>}
           </button>
         ))}
       </div>
@@ -96,11 +97,11 @@ export function RoomDetails({ room, issues, onClear }: { room: RoomBox | null; i
       <h2>{t.roomTitle}</h2>
       {!room ? <p className="muted">{t.tapRoomHint}</p> : (
         <div className="room" data-testid="room-details">
-          <div className="room-title"><strong>{room.name}</strong><button type="button" className="link" onClick={onClear}>{t.clear}</button></div>
+          <div className="room-title"><strong>{localizeRoomName(room, t)}</strong><button type="button" className="link" onClick={onClear}>{t.clear}</button></div>
           <dl>
             <dt>{t.fieldId}</dt><dd>{room.roomId}</dd>
             <dt>{t.fieldType}</dt><dd>{t.roomType(room.type)}</dd>
-            <dt>{t.fieldFloor}</dt><dd>{t.floorLine(room.floorName, room.floorLevel)}</dd>
+            <dt>{t.fieldFloor}</dt><dd>{t.floorLine(localizeFloorName({ name: room.floorName }, t), room.floorLevel)}</dd>
             <dt>{t.fieldSize}</dt><dd>{describeSize(room)}</dd>
             <dt>{t.fieldCorner}</dt><dd>{t.cornerCoords(room.x, room.y)}</dd>
             <dt>{t.fieldOpenings}</dt><dd>{room.openings.length ? room.openings.map((o) => t.openingItem(o.kind, o.wall)).join(", ") : t.noneText}</dd>

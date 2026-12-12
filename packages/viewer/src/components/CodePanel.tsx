@@ -22,6 +22,10 @@ interface Props {
   userSteps: readonly TraceStep[];
   validation?: ValidationReport;
   selectedRoom: { floorLevel: number; roomId: string } | null;
+  /** Changes when the app points the user at this panel: the panel flashes briefly. */
+  attention?: number;
+  /** Called when the user presses Copy (whether or not the clipboard accepted it). */
+  onCopied?(): void;
 }
 
 export type LineMark = "selected" | "latest";
@@ -123,13 +127,20 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** Live code for the free-build model: the same deterministic generator as WP1, three formats, two modes. */
-export function CodePanel({ building, userSteps, validation, selectedRoom }: Props) {
+export function CodePanel({ building, userSteps, validation, selectedRoom, attention = 0, onCopied }: Props) {
   const { t } = useI18n();
   const [format, setFormat] = useState<CodeFormat>("mcp-json");
   const [mode, setMode] = useState<CodeMode>("full");
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const copyTimer = useRef<number | null>(null);
   const box = useRef<HTMLPreElement>(null);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (attention === 0) return;
+    setFlash(true);
+    const id = window.setTimeout(() => setFlash(false), 1600);
+    return () => window.clearTimeout(id);
+  }, [attention]);
 
   const generated = useMemo(
     () => (building ? generateModelingCode({ building, format, mode, steps: userSteps, ...(validation ? { validation } : {}) }) : null),
@@ -161,6 +172,7 @@ export function CodePanel({ building, userSteps, validation, selectedRoom }: Pro
 
   const copy = () => {
     if (!generated) return;
+    onCopied?.();
     void copyText(generated.code).then((ok) => {
       setCopied(ok ? "ok" : "failed");
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
@@ -175,8 +187,9 @@ export function CodePanel({ building, userSteps, validation, selectedRoom }: Pro
   const hasSelected = [...marks.values()].includes("selected");
 
   return (
-    <section className="sec sec-code" aria-label={t.codeTitle} data-testid="code-panel" data-format={format} data-code-mode={mode}>
+    <section className="sec sec-code" aria-label={t.codeTitle} data-testid="code-panel" data-format={format} data-code-mode={mode} {...(flash ? { "data-flash": "true" } : {})}>
       <h2>{t.codeTitle}</h2>
+      <p className="code-intro" data-testid="code-intro">{t.codeIntro}</p>
       <div className="code-switches">
         <div className="code-switch" role="group" aria-label={t.codeFormatAria}>
           {CODE_FORMATS.map((f) => (

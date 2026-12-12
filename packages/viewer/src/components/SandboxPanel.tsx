@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ROOM_TYPES, type Building, type RoomPatch, type RoomType } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
+import { localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import type { RoomBox } from "../model/sceneModel.js";
 import {
   buildExportPayload,
@@ -33,7 +34,7 @@ export function SandboxPanel(p: SandboxPanelProps) {
 
   // Add-room form local state
   const [addFloor, setAddFloor] = useState<number>(defaultFloor);
-  const [addName, setAddName] = useState("New Room");
+  const [addName, setAddName] = useState<string | null>(null);
   const [addType, setAddType] = useState<RoomType>("office");
   const [addX, setAddX] = useState("0");
   const [addY, setAddY] = useState("0");
@@ -56,13 +57,13 @@ export function SandboxPanel(p: SandboxPanelProps) {
 
   useEffect(() => {
     if (!p.selectedRoom) return;
-    setEditName(p.selectedRoom.name);
+    setEditName(localizeRoomName(p.selectedRoom, t));
     setEditType(p.selectedRoom.type);
     setEditX(String(p.selectedRoom.x));
     setEditY(String(p.selectedRoom.y));
     setEditW(String(p.selectedRoom.width));
     setEditD(String(p.selectedRoom.depth));
-  }, [p.selectedRoom]);
+  }, [p.selectedRoom, t]);
 
   const handleExport = (format: "gltf" | "json") => {
     if (!p.building) return;
@@ -79,7 +80,7 @@ export function SandboxPanel(p: SandboxPanelProps) {
     if (![x, y, width, depth].every(Number.isFinite)) return;
     p.onAddRoom({
       floorLevel: addFloor,
-      name: addName.trim() || "Room",
+      name: (addName ?? t.sandboxNewRoomName).trim() || t.sandboxNewRoomName,
       type: addType,
       x,
       y,
@@ -97,7 +98,8 @@ export function SandboxPanel(p: SandboxPanelProps) {
     const depth = Number(editD);
     if (![x, y, width, depth].every(Number.isFinite)) return;
     p.onUpdateRoom(p.selectedRoom.floorLevel, p.selectedRoom.roomId, {
-      name: editName.trim() || p.selectedRoom.name,
+      // The shown name of an untouched preset room is a translation: keep the model name unless the user typed another.
+      name: !editName.trim() || editName.trim() === localizeRoomName(p.selectedRoom, t) ? p.selectedRoom.name : editName.trim(),
       type: editType,
       x,
       y,
@@ -202,12 +204,12 @@ export function SandboxPanel(p: SandboxPanelProps) {
             <div className="form-row">
               <label className="field">
                 <span>{t.sandboxRoomName}</span>
-                <input type="text" value={addName} onChange={(e) => setAddName(e.target.value)} />
+                <input type="text" value={addName ?? t.sandboxNewRoomName} onChange={(e) => setAddName(e.target.value)} />
               </label>
               <label className="field">
                 <span>{t.sandboxFloor}</span>
                 <select value={addFloor} onChange={(e) => setAddFloor(Number(e.target.value))}>
-                  {floors.map((f) => <option key={f.level} value={f.level}>{f.name}</option>)}
+                  {floors.map((f) => <option key={f.level} value={f.level}>{localizeFloorName(f, t)}</option>)}
                 </select>
               </label>
             </div>

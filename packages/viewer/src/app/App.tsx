@@ -34,6 +34,8 @@ import {
 import { SandboxPanel } from "../components/SandboxPanel.js";
 import { FloorPlan2D } from "../components/FloorPlan2D.js";
 import { CodePanel } from "../components/CodePanel.js";
+import { SandboxGuide } from "../components/SandboxGuide.js";
+import { EMPTY_GUIDE_PROGRESS, guideProgressFromSteps, mergeGuideProgress, type GuideProgress } from "../model/sandboxGuide.js";
 import {
   canRedo, canUndo, createHistory, pushHistory, redoHistory, restoreSessionToBuilding, undoHistory,
   type EditHistory,
@@ -400,6 +402,33 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   // The code panel always describes the current model, also while an earlier step is on screen.
   const sandboxLatest = useMemo(() => (sandboxActive ? frameAt(sandboxSteps, sandboxSteps.length - 1) : null), [sandboxActive, sandboxSteps]);
   const codeUserSteps = useMemo(() => sandboxSteps.slice(codeBaseline), [sandboxSteps, codeBaseline]);
+
+  // Beginner guide (Phase 2.5): in memory only, so a reload starts it again and nothing is stored.
+  const [guideOpen, setGuideOpen] = useState(true);
+  const [guideProgress, setGuideProgress] = useState<GuideProgress>(EMPTY_GUIDE_PROGRESS);
+  const [codeAttention, setCodeAttention] = useState(0);
+  const markGuide = useCallback((next: Partial<GuideProgress>) => setGuideProgress((prev) => mergeGuideProgress(prev, next)), []);
+  useEffect(() => {
+    if (sandboxActive) markGuide(guideProgressFromSteps(sandboxSteps, codeBaseline));
+  }, [sandboxActive, sandboxSteps, codeBaseline, markGuide]);
+  // On a phone, opening the Code tab is "looking at the code".
+  useEffect(() => {
+    if (sandboxActive && !isDesktop && sheetOpen && tab === "code") markGuide({ code: true });
+  }, [sandboxActive, isDesktop, sheetOpen, tab, markGuide]);
+  const handleGuideShowCode = useCallback(() => {
+    setTab("code");
+    setSheetOpen(true);
+    setCodeAttention((n) => n + 1);
+    markGuide({ code: true });
+  }, [markGuide]);
+  const handleCodeCopied = useCallback(() => markGuide({ code: true }), [markGuide]);
+  // Bring the code panel into view inside the side panel (never scrolls the page).
+  useEffect(() => {
+    if (codeAttention === 0) return;
+    const body = panelBodyRef.current;
+    const panel = body?.querySelector<HTMLElement>('[data-testid="code-panel"]');
+    if (body && panel) body.scrollTop = Math.max(0, panel.offsetTop - body.offsetTop - 8);
+  }, [codeAttention]);
   const codeSelectedRoom = useMemo(
     () => (selected ? { floorLevel: selected.floorLevel, roomId: selected.roomId } : null),
     [selected?.floorLevel, selected?.roomId], // eslint-disable-line react-hooks/exhaustive-deps
@@ -577,7 +606,13 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
               <button type="button" aria-pressed={stageView === "split"} onClick={() => setStageViewPref("split")} data-testid="stage-view-split">{t.viewSplit}</button>
             )}
             <button type="button" aria-pressed={stageView === "3d"} onClick={() => setStageViewPref("3d")} data-testid="stage-view-3d">{t.view3d}</button>
+            {!guideOpen && (
+              <button type="button" className="guide-reopen" onClick={() => setGuideOpen(true)} data-testid="sandbox-guide-reopen">{t.guideReopen}</button>
+            )}
           </div>
+        )}
+        {sandboxActive && guideOpen && (
+          <SandboxGuide progress={guideProgress} onShowCode={handleGuideShowCode} onCollapse={() => setGuideOpen(false)} />
         )}
         <div className="stage-views" data-view={stageView}>
         {sandboxActive && (
@@ -679,6 +714,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
               userSteps={codeUserSteps}
               validation={sandboxLatest.validation}
               selectedRoom={codeSelectedRoom}
+              attention={codeAttention}
+              onCopied={handleCodeCopied}
             />
           )}
           <FloorControls floors={model?.floors ?? []} floorFilter={filter} explode={explode} onFilter={setFloorFilter} onExplode={setExplode} />

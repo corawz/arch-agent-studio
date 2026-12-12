@@ -6,9 +6,10 @@
  * component only draws a local preview; the model is asked to change once, on pointer-up, through
  * the callbacks. The component never touches the session itself.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ROOM_TYPES, type Building, type Opening, type Room, type RoomPatch, type RoomType, type ValidationReport } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
+import { fitLabel, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import { buildSceneModel, type RoomBox } from "../model/sceneModel.js";
 import { generateUniqueRoomId, type SandboxRoomInput } from "../model/sandbox.js";
 import {
@@ -110,6 +111,29 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   const [tool, setTool] = useState<PlanTool>("select");
   const [drawType, setDrawType] = useState<RoomType>("office");
   const [snap, setSnap] = useState<PlanSnap>(0.25);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
+  const moreToggleRef = useRef<HTMLButtonElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  // "More": the rarely used tools. Closes on a click outside it and on Escape. It closes on the click, not on the
+  // press: the row sits above the canvas, so closing it mid-gesture would shift the plan under the pointer.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && (moreMenuRef.current?.contains(target) || moreToggleRef.current?.contains(target))) return;
+      setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Keep the keyboard where it was: a focused tool inside the row is about to disappear.
+      if (moreMenuRef.current?.contains(document.activeElement)) moreToggleRef.current?.focus();
+      setMoreOpen(false);
+    };
+    document.addEventListener("click", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("click", onDown, true); document.removeEventListener("keydown", onKey); };
+  }, [moreOpen]);
   const [view, setView] = useState({ zoom: 1, panX: 0, panY: 0 });
   const [size, setSize] = useState<{ width: number; height: number }>(PLAN_FALLBACK_SIZE);
   const [selectedOpening, setSelectedOpening] = useState<string | null>(null);
@@ -357,6 +381,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
     if (e.key === "Escape") {
+      if (moreOpen) return; // this Escape only closes the More row; the selection stays
       if (dragRef.current) setDrag(null);
       else if (openingId) setSelectedOpening(null);
       else p.onSelectRoom(null);
@@ -428,7 +453,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
         <rect className="plan-room-fill" x={nw.px} y={nw.py} width={w} height={h} fill={box ? css(box.color) : "#d9d5cb"} />
         {w >= 30 && h >= 16 && (
           <text className="plan-room-name" x={cx} y={roomy ? cy - 7 : cy} textAnchor="middle" dominantBaseline="middle">
-            {r.name.length > Math.max(3, Math.floor(w / 7)) ? `${r.name.slice(0, Math.max(2, Math.floor(w / 7) - 1))}…` : r.name}
+            {fitLabel(localizeRoomName(r, t), w / 7)}
           </text>
         )}
         {roomy && (
@@ -463,8 +488,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
           )}
         </div>
         <div className="plan-group">
-          <button type="button" onClick={() => rotate("ccw")} disabled={!selectedRoom} aria-label={t.planRotateCcw} title={t.planRotateCcw} data-testid="plan-rotate-ccw">↺ 90°</button>
-          <button type="button" onClick={() => rotate("cw")} disabled={!selectedRoom} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="plan-rotate-cw">↻ 90°</button>
+          <button type="button" onClick={() => rotate("cw")} disabled={!selectedRoom} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="plan-rotate-cw">↻<span className="plan-wide">{t.planRotateShort}</span><span className="plan-narrow">90°</span></button>
           <button type="button" className="plan-danger" onClick={deleteSelection} disabled={!selectedRoom} aria-label={t.planDeleteAria} title={t.planDeleteAria} data-testid="plan-delete">{t.planDelete}</button>
         </div>
         <div className="plan-group">
@@ -472,22 +496,33 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
           <button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label={t.planRedo} title={t.planRedo} data-testid="plan-redo">↷<span>{t.planRedo}</span></button>
         </div>
         <div className="plan-group">
-          <select aria-label={t.planSnapAria} value={String(snap)} onChange={(e) => setSnap(Number(e.target.value) as PlanSnap)} data-testid="plan-snap">
-            <option value="0.25">0.25 m</option>
-            <option value="0.5">0.5 m</option>
-            <option value="0">{t.planSnapOff}</option>
-          </select>
-          <button type="button" onClick={() => zoomBy(1 / 1.25)} disabled={view.zoom <= 1} aria-label={t.planZoomOut} title={t.planZoomOut} data-testid="plan-zoom-out">−</button>
-          <button type="button" onClick={() => zoomBy(1.25)} disabled={view.zoom >= MAX_ZOOM} aria-label={t.planZoomIn} title={t.planZoomIn} data-testid="plan-zoom-in">+</button>
-          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} data-testid="plan-fit">{t.planFit}</button>
-        </div>
-        <div className="plan-group">
           <select aria-label={t.planFloorAria} value={floor ? String(floor.level) : ""} onChange={(e) => p.onSelectFloor(Number(e.target.value))} disabled={!building || building.floors.length === 0} data-testid="plan-floor">
-            {(building?.floors ?? []).map((f) => <option key={f.level} value={f.level}>{f.name}</option>)}
+            {(building?.floors ?? []).map((f) => <option key={f.level} value={f.level}>{localizeFloorName(f, t)}</option>)}
           </select>
+        </div>
+        {/* A direct child of the bar, so on a phone it can stay pinned at the right edge while the bar scrolls. */}
+        <button type="button" className="plan-more-toggle" ref={moreToggleRef} onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} {...(moreOpen ? { "aria-controls": moreId } : {})} aria-label={t.planMoreAria} title={t.planMoreAria} data-testid="plan-more-toggle">
+          {t.planMore} {moreOpen ? "▴" : "▾"}
+        </button>
+      </div>
+
+      {moreOpen && (
+        <div className="plan-more" id={moreId} ref={moreMenuRef} role="group" aria-label={t.planMoreAria} data-testid="plan-more-menu">
+          <button type="button" onClick={() => rotate("ccw")} disabled={!selectedRoom} aria-label={t.planRotateCcw} title={t.planRotateCcw} data-testid="plan-rotate-ccw">↺ {t.planRotateCcwShort}</button>
+          <label className="plan-more-field">
+            <span>{t.planSnapLabel}</span>
+            <select aria-label={t.planSnapAria} value={String(snap)} onChange={(e) => setSnap(Number(e.target.value) as PlanSnap)} data-testid="plan-snap">
+              <option value="0.25">0.25 m</option>
+              <option value="0.5">0.5 m</option>
+              <option value="0">{t.planSnapOff}</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => zoomBy(1 / 1.25)} disabled={view.zoom <= 1} aria-label={t.planZoomOut} title={t.planZoomOut} data-testid="plan-zoom-out">{t.planZoomOutLabel}</button>
+          <button type="button" onClick={() => zoomBy(1.25)} disabled={view.zoom >= MAX_ZOOM} aria-label={t.planZoomIn} title={t.planZoomIn} data-testid="plan-zoom-in">{t.planZoomInLabel}</button>
+          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} data-testid="plan-fit">{t.planFit}</button>
           <button type="button" onClick={p.onAddFloor} disabled={!building} data-testid="plan-add-floor">{t.planAddFloor}</button>
         </div>
-      </div>
+      )}
 
       <div className="plan-canvas" ref={canvasRef} tabIndex={0} data-zoom={view.zoom}>
         {!floor ? (
@@ -500,7 +535,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
             height={size.height}
             viewBox={`0 0 ${size.width} ${size.height}`}
             role="img"
-            aria-label={`${t.planAria}: ${floor.name}`}
+            aria-label={`${t.planAria}: ${localizeFloorName(floor, t)}`}
             data-testid="plan-svg"
             data-floor={floor.level}
             onPointerDown={onPointerDown}

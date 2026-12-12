@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.js";
+import { localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import { describeSize, gridCellFor, type RoomBox, type SceneModel, type Vec3 } from "../model/sceneModel.js";
 import type { EditModeOptions, RenderStyle, SceneViewCallbacks } from "../three/SceneView.js";
 import { describeEditSize, type RoomGeometryPatch } from "../model/edit3d.js";
@@ -363,6 +364,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
               {describeEditSize(editPreview ?? editRoom)}{editPreview ? ` · x ${fmtM(editPreview.x)}, y ${fmtM(editPreview.y)}` : ""}
             </span>
           )}
+          {editOn && <span className="edit3d-hint" data-testid="edit3d-hint">{t.edit3dDragHint}</span>}
         </div>
       )}
 
@@ -399,8 +401,8 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
 
       {tip && !cutsceneActive && (
         <div className="tooltip" style={{ left: Math.max(8, tip.x + 14), top: Math.max(8, tip.y + 14) }} role="tooltip">
-          <strong>{tip.room.name}</strong>
-          <span>{t.roomType(tip.room.type)} · {tip.room.floorName}</span>
+          <strong>{localizeRoomName(tip.room, t)}</strong>
+          <span>{t.roomType(tip.room.type)} · {localizeFloorName({ name: tip.room.floorName }, t)}</span>
           <span>{describeSize(tip.room)}</span>
         </div>
       )}
