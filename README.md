@@ -10,12 +10,13 @@ An agent describes a building through a small set of structured tools. A determi
 checker tells it exactly what is wrong. A read-only 3D viewer shows the result — bad rooms in red,
 repaired rooms back to neutral — on a phone or a desktop, live or as a static replay.
 
-> **Live static replay demo (zero backend, works on phone & desktop):**
-> https://corawz.github.io/arch-agent-studio/
+> **Live interactive demo & static replay (zero backend, works on phone & desktop):**
+> https://arch.corazon.cat/
 >
-> Status: Phase 1 MVP release. Screenshots below are real captures from the bundled
-> Claude Code recordings; see the [compatibility matrix](#harness-compatibility) for what has been
-> live-verified so far.
+> Status: Phase 2 interactive release — live 2D floorplan auto-building, direct 3D drag editing,
+> and real-time code generation (`MCP JSON` / `TypeScript` / `AI Handoff`) alongside bundled
+> Claude Code replay recordings. See the [compatibility matrix](#harness-compatibility) for what
+> has been live-verified so far.
 
 ## Why this architecture
 
@@ -97,17 +98,26 @@ with a half landing when the room is at least 2.2 m across, otherwise a single f
   filtering or exploding floors), with a bottom-right switch to inspect raw engineering massing
   blocks at any time. All decorative assets are purely visual and never alter the underlying
   geometry or validation rules.
-- **Trilingual UI (`EN` / `简` / `繁`)**: works 100% client-side on static hosting by following
-  your browser language (`navigator.languages`), with an optional `?lang=en|zh-CN|zh-TW` URL
-  parameter and a manual `EN | 简 | 繁` toggle in the top bar (saved only when clicked), including
-  localized geometry validation messages, suggestions, and step summaries.
+- **4-locale UI (`EN` / `简体中文` / `繁體中文（香港）` / `Català`)**: works 100% client-side on
+  static hosting by following your browser language (`navigator.languages`), with an optional
+  `?lang=en|zh-CN|zh-HK|ca` URL parameter and a language dropdown in the top bar (saved only when
+  explicitly selected), including localized geometry validation messages, suggestions, and step
+  summaries.
 - **Two zero-install web demo modes** (in the static site; Live mode stays strictly read-only, and
   the viewer intentionally ships no built-in chat UI, agent harness, or BYOK key form):
   - **Watch Demo**: bundled real Claude Code MCP recordings with a one-click **Error → Repair**
     highlight bar to toggle directly between the red violation frame and the repaired green frame.
   - **Free Build (Interactive Sandbox)**: runs `@arch-agent-studio/core` directly in the browser
-    with no API key — edit/add/delete rooms, trigger 4 classic geometry violations on demand, run
-    deterministic **Auto-Repair (Rule Engine)**, and export standard glTF 2.0 / JSON.
+    with no API key —
+    - **2D Floorplan Auto-Building**: switch between `2D`, `Split`, and `3D` views (mobile: `2D | 3D`)
+      to draw rooms by marquee, drag/resize with 0.25 m grid & edge snapping, rotate ±90° with
+      openings preserved, place doors/windows on walls, and undo/redo (`Ctrl/Cmd+Z`) while the 3D
+      maquette updates live.
+    - **Direct 3D Drag & Live Codegen**: enable the opt-in **3D Drag Edit** toggle to drag, resize,
+      or rotate rooms directly in the 3D scene while a live **Code** panel streams deterministic
+      `MCP JSON`, `TypeScript`, or `AI Handoff` modeling code with latest-edit highlighting, copy,
+      and download — plus one-click violation injection, deterministic **Auto-Repair**, and standard
+      glTF 2.0 / JSON export.
 - Rooms with errors are highlighted in red; selecting an issue isolates its floor and frames the
   room; a clean layout shows a green pass state.
 - Floor filter and exploded view; tap or hover a room for its name, type, floor, size and area.

@@ -160,6 +160,18 @@ ul, ol { list-style: none; }
   position: absolute; right: calc(10px + env(safe-area-inset-right)); bottom: 8px; z-index: 5;
   display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 20px);
 }
+.edit3d-bar {
+  position: absolute; left: calc(10px + env(safe-area-inset-left)); top: 8px; z-index: 5;
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px; max-width: calc(100% - 20px);
+  border-radius: 8px; border: 1px solid var(--line); background: rgba(251, 250, 247, 0.94);
+  box-shadow: 0 2px 8px rgba(43, 42, 39, 0.08);
+}
+.edit3d-bar button {
+  min-height: 30px; padding: 2px 9px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-2); font-size: 0.74rem; font-weight: 600; white-space: nowrap;
+}
+.edit3d-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.edit3d-size { padding: 0 8px; color: var(--ink-2); font-size: 0.72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .style-switch {
   display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px;
   border: 1px solid var(--line); background: rgba(251, 250, 247, 0.94);
@@ -338,9 +350,12 @@ ul, ol { list-style: none; }
 /* Replay on a phone: the transport is the sheet's header; keep the open sheet shorter and drop the note (the Steps tab has it) so the 3D view stays the main area. */
 .app[data-mode="replay"][data-workspace="replay"] { --sheet-h: 34vh; }
 .app[data-mode="replay"][data-workspace="replay"][data-sheet="open"] .replaybar-note { display: none; }
+/* Free Build on a phone: the 2D plan is the work area, so the open sheet is short and the hint line gives its row to the canvas. */
+.app[data-mode="replay"][data-workspace="sandbox"] { --sheet-h: min(28vh, 190px); }
+.app[data-workspace="sandbox"][data-sheet="open"] .plan-hint { display: none; }
 .app[data-sheet="open"] .panel-body { height: var(--sheet-h); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .sec { display: none; padding: 12px calc(14px + env(safe-area-inset-right)) 16px calc(14px + env(safe-area-inset-left)); }
-.panel[data-tab="studio"] .sec-studio, .panel[data-tab="floors"] .sec-floors, .panel[data-tab="issues"] .sec-issues, .panel[data-tab="steps"] .sec-steps, .panel[data-tab="room"] .sec-room { display: block; }
+.panel[data-tab="studio"] .sec-studio, .panel[data-tab="floors"] .sec-floors, .panel[data-tab="issues"] .sec-issues, .panel[data-tab="steps"] .sec-steps, .panel[data-tab="room"] .sec-room, .panel[data-tab="code"] .sec-code { display: block; }
 .sec h2 { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -398,6 +413,43 @@ ul, ol { list-style: none; }
 .primary:disabled { opacity: 0.5; cursor: default; }
 .warn { color: var(--error); font-weight: 600; }
 
+/* ---- WP3: live code panel (free build only) */
+.sec-code { min-width: 0; }
+.code-switches { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.code-switch { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface, #fff); max-width: 100%; }
+.code-switch button { min-height: 30px; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
+.code-switch button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.code-notes { list-style: none; margin: 0 0 8px; padding: 6px 9px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 0.78rem; line-height: 1.4; overflow-wrap: anywhere; }
+.code-notes li + li { margin-top: 4px; }
+.code-empty { color: var(--ink-2); font-size: 0.85rem; }
+.code-box {
+  margin: 0; max-height: 320px; min-height: 72px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: 8px; background: #fbfaf7; padding: 6px 0; position: relative;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.72rem; line-height: 1.5; tab-size: 2;
+}
+.code-box code { display: block; min-width: max-content; font: inherit; }
+.code-line { display: block; padding-right: 10px; border-left: 3px solid transparent; transition: background-color 0.25s ease, border-color 0.25s ease; }
+.code-line[data-mark="latest"] { background: rgba(214, 158, 46, 0.18); border-left-color: #c98a12; }
+.code-line[data-mark="selected"] { background: rgba(31, 79, 143, 0.12); border-left-color: #1f4f8f; }
+.code-no { display: inline-block; width: 3.2em; padding-right: 0.8em; text-align: right; color: var(--ink-2); opacity: 0.65; user-select: none; -webkit-user-select: none; }
+.code-text { white-space: pre; }
+.code-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 0.72rem; color: var(--ink-2); }
+.code-legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: baseline; }
+.code-legend span[data-mark="latest"]::before { background: #c98a12; }
+.code-legend span[data-mark="selected"]::before { background: #1f4f8f; }
+.code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.code-actions button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, #fff); color: var(--ink); font-size: 0.8rem; font-weight: 600; }
+.code-copied { font-size: 0.78rem; color: var(--ink-2); overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .code-box { max-height: 40vh; }
+  /* Six tabs in free build: keep every label whole and let the bar scroll inside itself; the page never widens. */
+  .app[data-workspace="sandbox"] .tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .app[data-workspace="sandbox"] .tabs::-webkit-scrollbar { display: none; }
+  .app[data-workspace="sandbox"] .tabs button { flex: 1 0 auto; padding: 0 7px; overflow: visible; }
+  .app[data-workspace="sandbox"] .tabs .sheet-toggle { flex: 0 0 32px; padding: 0; position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 6px -6px rgba(43, 42, 39, 0.18); }
+}
+@media (prefers-reduced-motion: reduce) { .code-line { transition: none; } }
+
 /* ---- A3: Free Build sandbox panel */
 .sec-studio { display: none; }
 .studio-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
@@ -449,6 +501,54 @@ ul, ol { list-style: none; }
 }
 .form-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* ---- sandbox stage: 2D plan / split / 3D (Phase 2, WP2) */
+.stage-views { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; }
+.stage-pane-3d { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.stage-pane-3d[hidden], .stage-pane-2d[hidden] { display: none; }
+.stage-pane-2d { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.stage-switch { flex: none; display: flex; gap: 2px; padding: 4px calc(8px + env(safe-area-inset-right)) 4px calc(8px + env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+.stage-switch button { flex: 1 1 0; min-width: 0; min-height: 32px; padding: 3px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-switch button[aria-pressed="true"] { background: var(--surface-2); border-color: var(--line); color: var(--accent); }
+
+.plan2d { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
+.stage-views[data-view="split"] .stage-pane-2d { border-right: 1px solid var(--line); }
+/* One scrolling row on a phone, so the tools never push the page wider or eat the canvas height. */
+.plan-toolbar { flex: none; display: flex; flex-wrap: nowrap; gap: 4px 10px; padding: 5px 8px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+.plan-group { flex: none; display: flex; gap: 3px; align-items: center; }
+.plan-toolbar button, .plan-toolbar select { flex: none; min-height: 34px; min-width: 34px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.plan-toolbar select { max-width: 132px; padding-right: 4px; }
+.plan-toolbar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.plan-toolbar button:disabled, .plan-toolbar select:disabled { opacity: 0.45; }
+.plan-toolbar button span { display: none; margin-left: 4px; }
+.plan-toolbar .plan-danger:not(:disabled) { color: var(--error); }
+.plan-canvas { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; }
+.plan-svg { position: absolute; inset: 0; display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+.plan2d[data-tool="draw"] .plan-svg, .plan2d[data-tool="door"] .plan-svg, .plan2d[data-tool="window"] .plan-svg { cursor: crosshair; }
+.plan-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; width: min(86%, 320px); }
+.plan-grid line { stroke: var(--line); stroke-width: 1; }
+.plan-footprint { fill: rgba(255, 255, 255, 0.55); stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.plan-ruler { fill: var(--ink-2); font-size: 11px; font-weight: 600; }
+.plan-ticks line { stroke: var(--ink-2); stroke-width: 1; }
+.plan-ticks text { fill: var(--ink-2); font-size: 9px; }
+.plan-room-fill { fill-opacity: 0.62; stroke: var(--ink); stroke-width: 1.5; }
+.plan-room.is-error .plan-room-fill { fill: var(--error); fill-opacity: 0.3; stroke: var(--error); stroke-width: 2.5; }
+.plan-room-name { fill: var(--ink); font-size: 11px; font-weight: 600; pointer-events: none; }
+.plan-room-size { fill: var(--ink-2); font-size: 10px; pointer-events: none; }
+.plan-opening-gap { stroke: var(--canvas); stroke-width: 5; }
+.plan-opening-mark { stroke: var(--ink); stroke-width: 1.5; fill: none; }
+.plan-opening-swing { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 2; fill: none; }
+.plan-window .plan-opening-gap { stroke: #cfe3f5; stroke-width: 6; }
+.plan-opening.is-selected .plan-opening-mark, .plan-opening.is-selected .plan-opening-swing { stroke: var(--accent); stroke-width: 2.5; }
+.plan-opening.is-error .plan-opening-mark, .plan-opening.is-error .plan-opening-gap { stroke: var(--error); }
+.plan-selection-outline { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.plan-handle { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+.plan-draw-preview { fill: rgba(31, 79, 143, 0.14); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.plan-guides line { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.8; }
+.plan-tip rect { fill: var(--ink); opacity: 0.86; }
+.plan-tip text { fill: #fff; font-size: 11px; font-weight: 600; }
+.plan-hint { flex: none; margin: 0; padding: 4px calc(8px + env(safe-area-inset-right)) 4px calc(8px + env(safe-area-inset-left)); font-size: 0.74rem; color: var(--ink-2); background: var(--surface); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.plan-hint.is-notice { color: var(--error); font-weight: 600; }
+
 /* ---- wider phones / tablets: single-row top bar */
 @media (min-width: 560px) {
   .topbar { flex-wrap: nowrap; }
@@ -470,6 +570,13 @@ ul, ol { list-style: none; }
   .replaybar-row.transport { gap: 8px; }
   .transport button { min-width: 40px; min-height: 40px; }
   .stage { grid-column: 1; grid-row: 3; }
+  .stage-switch { justify-content: flex-start; }
+  .stage-switch button { flex: 0 1 auto; padding: 3px 14px; }
+  /* Wraps inside the pane, group by group and then button by button: a narrow split pane never spills over the 3D view. */
+  .plan-toolbar { flex-wrap: wrap; overflow: hidden; }
+  .plan-group { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
+  .plan-toolbar button span { display: inline; }
+  .plan-hint, .app[data-workspace="sandbox"][data-sheet="open"] .plan-hint { display: block; white-space: normal; }
   .panel { grid-column: 2; grid-row: 3; border-top: 0; border-left: 1px solid var(--line); box-shadow: none; min-height: 0; padding-bottom: env(safe-area-inset-bottom); }
   .app[data-mode="replay"][data-workspace="replay"][data-sheet="open"] .replaybar-note { display: -webkit-box; }
   .tabs { display: none; }
@@ -482,6 +589,7 @@ ul, ol { list-style: none; }
 @supports (height: 1dvh) {
   :root { --sheet-h: 46dvh; }
   .app[data-mode="replay"][data-workspace="replay"] { --sheet-h: 34dvh; }
+  .app[data-mode="replay"][data-workspace="sandbox"] { --sheet-h: min(28dvh, 190px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

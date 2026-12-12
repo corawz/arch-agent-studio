@@ -1,13 +1,20 @@
 /**
  * The Three.js side: draws a SceneModel either as a detailed architectural maquette ("studio")
  * or as clean engineering massing blocks ("blocks").
- * Owns the renderer, camera, controls, and procedural textures; read-only by construction.
+ * Owns the renderer, camera, controls, and procedural textures. Read-only unless the opt-in edit mode
+ * is switched on (setEditMode): then the selected room can be dragged and resized, and the result is
+ * handed back through a callback. The view itself never changes the model.
  */
 import * as THREE from "three";
 import { stairSteps } from "@arch-agent-studio/core";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { FurnitureName, SurfaceName, TerraceName } from "./furnitureAssets.js";
 import { gridCellFor, type OpeningMark, type RoomBox, type SceneModel, type Vec3 } from "../model/sceneModel.js";
+import {
+  beginEdit3d, DEFAULT_EDIT3D_GRID, edit3dPatch, editPlaneY, handleScenePositions, metresPerPixels, outlineScenePoints,
+  previewEdit3d, rayToPlan, rectOf, snapOptionsFor, type Edit3dDrag, type RoomGeometryPatch,
+} from "../model/edit3d.js";
+import type { PlanPoint, PlanRect as EditRect } from "../model/floorplan2d.js";
 import {
   applySeedsToUniforms,
   computeRevealSeeds,
@@ -33,7 +40,22 @@ export interface SceneViewCallbacks {
   onHover(roomKey: string | null, clientX: number, clientY: number): void;
   onRevealStateChange?(phase: GoldRevealPhase): void;
   onSceneReady?(ready: boolean): void;
+  /** Edit mode only: a drag on the selected room was released and changed it. Called once per drag. */
+  onCommitRoomPatch?(floorLevel: number, roomId: string, patch: RoomGeometryPatch): void;
+  /** Edit mode only: the rectangle the room would get if released now; null when no drag is in progress. */
+  onEditPreview?(rect: EditRect | null): void;
 }
+
+/** Opt-in direct editing of the selected room in the 3D view. Off by default. */
+export interface EditModeOptions {
+  enabled: boolean;
+  /** Grid step in metres; 0 turns snapping off. Default 0.25. */
+  grid?: number;
+}
+
+/** Pick radius of an edit handle on screen, in pixels (finger-sized). */
+const EDIT_PICK_PX = 16;
+const EDIT_COLOR = 0x1f4f8f;
 
 export interface ArchGoldRevealDebugHandle {
   config: GoldRevealConfig;
@@ -538,6 +560,14 @@ export class SceneView {
   private revealPendingStart = false;
   private cutsceneActive = false;
   private interactionLocked = false;
+
+  // ---- opt-in edit mode: nothing below exists in the scene, and no listener is attached, while it is off
+  private editEnabled = false;
+  private editGrid = DEFAULT_EDIT3D_GRID;
+  /** Handles, outline and drag preview of the selected room. Not part of `content`: it has its own lifetime. */
+  private editLayer: THREE.Group | null = null;
+  private editHandleGeo: THREE.SphereGeometry | null = null;
+  private editDrag: { drag: Edit3dDrag; pointerId: number; box: RoomBox; planeY: number; preview: EditRect | null; downX: number; downY: number; moved: boolean } | null = null;
   /** Exact roof ridge peak & plinth bottom captured during studio rebuild (never skewed by tall trees). */
   private lastRoofPeakY: number | null = null;
   private lastPlinthMinY: number | null = null;
@@ -702,6 +732,7 @@ export class SceneView {
     this.interactionLocked = locked;
     this.controls.enabled = !locked;
     if (locked) {
+      this.endEditDrag(false);
       this.down = null;
       this.pointers.clear();
       this.setHovered(null);
@@ -709,6 +740,7 @@ export class SceneView {
     } else {
       this.maybeStartDeferredTrees();
     }
+    this.refreshEditLayer();
   }
 
   /** Inform the 3D engine whether a pre-rendered cutscene overlay is currently playing over the canvas. */
@@ -750,6 +782,36 @@ export class SceneView {
     this.dirty = true;
   }
 
+  /**
+   * Switch direct editing of the selected room on or off. While on, the selected room shows resize
+   * handles; dragging a handle or the room itself previews the change and, on release, reports it
+   * once through `onCommitRoomPatch`. Dragging anywhere else still moves the camera.
+   */
+  setEditMode(options: EditModeOptions): void {
+    if (this.disposed) return;
+    const grid = options.grid ?? DEFAULT_EDIT3D_GRID;
+    if (options.enabled === this.editEnabled && grid === this.editGrid) return;
+    this.editGrid = grid;
+    if (options.enabled !== this.editEnabled) {
+      this.editEnabled = options.enabled;
+      // Capture phase on the container: decides before OrbitControls (on the canvas) sees the press.
+      const canvas = this.renderer.domElement;
+      if (options.enabled) {
+        this.container.addEventListener("pointerdown", this.onEditPointerDown, true);
+        canvas.addEventListener("lostpointercapture", this.onEditPointerLost);
+        window.addEventListener("blur", this.onEditBlur);
+      } else {
+        this.removeEditListeners();
+        this.endEditDrag(false);
+      }
+    }
+    this.refreshEditLayer();
+    if (!this.editEnabled) {
+      this.editHandleGeo?.dispose();
+      this.editHandleGeo = null;
+    }
+  }
+
   setAriaLabel(label: string): void {
     this.renderer.domElement.setAttribute("aria-label", label);
   }
@@ -757,6 +819,7 @@ export class SceneView {
   setModel(model: SceneModel | null, selectedKey: string | null): void {
     const key = model ? [model.footprint.width, model.footprint.depth, model.floors.filter((f) => f.visible).map((f) => `${f.level}@${f.elevation.toFixed(2)}`).join(",")].join("|") : "";
     const shapeChanged = key !== this.frameKey;
+    this.endEditDrag(false); // the model changed under the drag
     this.model = model;
     this.selectedKey = selectedKey;
     if (!model) {
@@ -778,6 +841,7 @@ export class SceneView {
 
   setSelected(selectedKey: string | null): void {
     if (selectedKey === this.selectedKey) return;
+    this.endEditDrag(false);
     this.selectedKey = selectedKey;
     this.rebuild();
   }
@@ -810,6 +874,12 @@ export class SceneView {
     canvas.removeEventListener("pointerleave", this.onPointerLeave);
     window.removeEventListener("pointerup", this.onWindowPointerEnd);
     window.removeEventListener("pointercancel", this.onWindowPointerEnd);
+    this.removeEditListeners();
+    this.editDrag = null;
+    this.editEnabled = false;
+    this.clearEditLayer();
+    this.editHandleGeo?.dispose();
+    this.editHandleGeo = null;
     this.controls.dispose();
     for (const a of [...Object.values(this.furn), ...Object.values(this.terrace), ...this.figures, ...this.flowers, ...this.bushes]) {
       a?.parts.forEach(({ geo, mat }) => { geo.dispose(); (mat as THREE.MeshStandardMaterial).map?.dispose(); mat.dispose(); });
@@ -1027,6 +1097,7 @@ export class SceneView {
   private rebuild(): void {
     this.clearContent();
     this.dirty = true;
+    this.refreshEditLayer();
     const model = this.model;
     if (!model) return;
     if (this.style === "studio") {
@@ -3504,24 +3575,204 @@ export class SceneView {
     this.tint(key, true);
   }
 
+  // ---------------------------------------------------------------- edit mode (opt-in)
+
+  private removeEditListeners(): void {
+    this.container.removeEventListener("pointerdown", this.onEditPointerDown, true);
+    this.renderer.domElement.removeEventListener("lostpointercapture", this.onEditPointerLost);
+    window.removeEventListener("blur", this.onEditBlur);
+  }
+  /** The browser took the pointer away (or the window lost focus) before a release: drop the drag, write nothing. */
+  private onEditPointerLost = (e: PointerEvent): void => { if (this.editDrag?.pointerId === e.pointerId) this.endEditDrag(false); };
+  private onEditBlur = (): void => { this.endEditDrag(false); };
+
+  private selectedBox(): RoomBox | null {
+    if (!this.model || this.selectedKey === null) return null;
+    return this.model.rooms.find((r) => r.key === this.selectedKey && !r.degenerate) ?? null;
+  }
+
+  /** Remove the handles, outline and preview and free everything they allocated. */
+  private clearEditLayer(): void {
+    const layer = this.editLayer;
+    if (!layer) return;
+    layer.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry && mesh.geometry !== this.editHandleGeo && !this.sharedGeometry(mesh.geometry)) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | undefined;
+      if (mat) mat.dispose();
+    });
+    this.scene.remove(layer);
+    this.editLayer = null;
+    this.dirty = true;
+  }
+
+  /** Draw the selected room's handles and outline (at the drag preview, when there is one), or nothing when editing is off. */
+  private refreshEditLayer(): void {
+    this.clearEditLayer();
+    if (!this.editEnabled || this.interactionLocked || this.disposed) return;
+    const box = this.editDrag?.box ?? this.selectedBox();
+    if (!box || !this.model) return;
+    const planeY = this.editDrag?.planeY ?? editPlaneY(box);
+    const rect = this.editDrag?.preview ?? rectOf(box);
+    const layer = new THREE.Group();
+    layer.renderOrder = 999;
+    const lift = planeY + 0.02;
+
+    const outline = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(outlineScenePoints(rect, lift).map((v) => new THREE.Vector3(v[0], v[1], v[2]))),
+      new THREE.LineBasicMaterial({ color: EDIT_COLOR, depthTest: false, transparent: true }),
+    );
+    outline.renderOrder = 999;
+    layer.add(outline);
+
+    if (this.editDrag?.preview) {
+      // Ghost of the room at its new place while the drag lasts.
+      const ghost = new THREE.Mesh(this.unitFlat, new THREE.MeshBasicMaterial({ color: EDIT_COLOR, transparent: true, opacity: 0.22, depthTest: false, side: THREE.DoubleSide }));
+      ghost.scale.set(Math.max(rect.width, 0.01), 1, Math.max(rect.depth, 0.01));
+      ghost.position.set(rect.x + rect.width / 2, lift, -(rect.y + rect.depth / 2));
+      ghost.renderOrder = 998;
+      layer.add(ghost);
+    }
+
+    this.editHandleGeo ??= new THREE.SphereGeometry(0.5, 14, 10);
+    const size = this.editHandleSize();
+    for (const h of handleScenePositions(rect, lift)) {
+      const active = this.editDrag?.drag.kind === "resize" && this.editDrag.drag.handle === h.handle;
+      const knob = new THREE.Mesh(this.editHandleGeo, new THREE.MeshBasicMaterial({ color: active ? EDIT_COLOR : 0xffffff, depthTest: false, transparent: true }));
+      knob.scale.setScalar(size);
+      knob.position.set(h.position[0], h.position[1], h.position[2]);
+      knob.renderOrder = 1000;
+      const ring = new THREE.Mesh(this.editHandleGeo, new THREE.MeshBasicMaterial({ color: EDIT_COLOR, depthTest: false, transparent: true, side: THREE.BackSide }));
+      ring.scale.setScalar(size * 1.35);
+      ring.position.copy(knob.position);
+      ring.renderOrder = 999;
+      layer.add(ring, knob);
+    }
+    // Move handle: a flat square in the middle of the room.
+    const mid = new THREE.Mesh(this.unitFlat, new THREE.MeshBasicMaterial({ color: this.editDrag?.drag.kind === "move" ? EDIT_COLOR : 0xffffff, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+    mid.scale.set(size * 1.1, 1, size * 1.1);
+    mid.position.set(rect.x + rect.width / 2, lift + 0.01, -(rect.y + rect.depth / 2));
+    mid.rotation.y = Math.PI / 4;
+    mid.renderOrder = 1000;
+    const midRing = new THREE.Mesh(this.unitFlat, new THREE.MeshBasicMaterial({ color: EDIT_COLOR, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+    midRing.scale.set(size * 1.5, 1, size * 1.5);
+    midRing.position.set(mid.position.x, lift, mid.position.z);
+    midRing.rotation.y = Math.PI / 4;
+    midRing.renderOrder = 999;
+    layer.add(midRing, mid);
+    this.scene.add(layer);
+    this.editLayer = layer;
+    this.dirty = true;
+  }
+
+  /** Handle diameter in metres: readable on a small room and on a large site. */
+  private editHandleSize(): number {
+    return Math.min(1.6, Math.max(0.28, (this.model?.radius ?? 10) * 0.03));
+  }
+
+  private rayAt(clientX: number, clientY: number): THREE.Ray | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray;
+  }
+
+  private editPointAt(clientX: number, clientY: number, planeY: number): PlanPoint | null {
+    const ray = this.rayAt(clientX, clientY);
+    if (!ray) return null;
+    return rayToPlan({ origin: [ray.origin.x, ray.origin.y, ray.origin.z], direction: [ray.direction.x, ray.direction.y, ray.direction.z] }, planeY);
+  }
+
+  /** Runs before OrbitControls: a press on the selected room or one of its handles becomes an edit, anything else is left alone. */
+  private onEditPointerDown = (e: PointerEvent): void => {
+    if (!this.editEnabled || this.interactionLocked || this.editDrag || e.target !== this.renderer.domElement) return;
+    if (this.pointers.size > 0 || (e.pointerType === "mouse" && e.button !== 0)) return; // a second finger is a pinch
+    const box = this.selectedBox();
+    if (!box || !this.model) return;
+    const planeY = editPlaneY(box);
+    const at = this.editPointAt(e.clientX, e.clientY, planeY);
+    const height = this.renderer.domElement.clientHeight;
+    const distance = this.camera.position.distanceTo(new THREE.Vector3(box.center[0], planeY, box.center[2]));
+    const tolerance = Math.max(this.editHandleSize() * 0.7, metresPerPixels(distance, FOV, height, EDIT_PICK_PX));
+    // The body counts only when the selected room itself is under the pointer, not a room in front of it.
+    // The handles and the move handle are drawn over everything, so they count wherever they show.
+    const onMoveHandle = !!at && Math.hypot(at.x - (box.x + box.width / 2), at.y - (box.y + box.depth / 2)) <= tolerance;
+    const drag = beginEdit3d(box, at, tolerance, onMoveHandle || this.roomAt(e.clientX, e.clientY) === box.key);
+    if (!drag) return;
+    this.editDrag = { drag, pointerId: e.pointerId, box, planeY, preview: null, downX: e.clientX, downY: e.clientY, moved: false };
+    this.controls.enabled = false; // OrbitControls sees this press next and ignores it
+    this.flight = null;
+    this.setHovered(null);
+    this.callbacks.onHover(null, 0, 0);
+    try { this.renderer.domElement.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    this.refreshEditLayer();
+  };
+
+  private moveEditDrag(e: PointerEvent): void {
+    const d = this.editDrag;
+    if (!d || !this.model) return;
+    // A press that barely moves is a tap, not a drag: it must not nudge the room onto the grid.
+    if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) <= TAP_SLOP_PX) return;
+    d.moved = true;
+    const at = this.editPointAt(e.clientX, e.clientY, d.planeY);
+    if (!at) return; // the pointer went above the horizon: keep the last preview
+    const next = previewEdit3d(d.drag, at, snapOptionsFor(this.model, d.box, this.editGrid));
+    const rect: EditRect = { x: next.x, y: next.y, width: next.width, depth: next.depth };
+    const p = d.preview;
+    if (p && p.x === rect.x && p.y === rect.y && p.width === rect.width && p.depth === rect.depth) return;
+    d.preview = rect;
+    this.callbacks.onEditPreview?.(rect);
+    this.refreshEditLayer();
+  }
+
+  /** End the drag in progress, if any: give the camera back, and with `commit` report the change once. */
+  private endEditDrag(commit: boolean): void {
+    const d = this.editDrag;
+    if (!d) return;
+    this.editDrag = null;
+    this.controls.enabled = !this.interactionLocked;
+    try { this.renderer.domElement.releasePointerCapture(d.pointerId); } catch { /* was not captured */ }
+    this.callbacks.onEditPreview?.(null);
+    this.refreshEditLayer();
+    const patch = commit ? edit3dPatch(d.drag, d.preview) : null;
+    if (patch) this.callbacks.onCommitRoomPatch?.(d.box.floorLevel, d.box.roomId, patch);
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
     if (this.interactionLocked) return;
+    if (this.editDrag) {
+      // A second finger during an edit drag: drop the edit and write nothing. The camera takes over on the next press.
+      if (e.pointerId !== this.editDrag.pointerId) this.endEditDrag(false);
+      this.pointers.add(e.pointerId);
+      this.down = null;
+      return;
+    }
     this.pointers.add(e.pointerId);
     // Only a lone pointer can become a tap; a second finger means a pinch.
     this.down = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
   };
   /** A finger lifted outside the canvas must still be forgotten, or taps would stop working. */
-  private onWindowPointerEnd = (e: PointerEvent): void => { this.pointers.delete(e.pointerId); };
+  private onWindowPointerEnd = (e: PointerEvent): void => {
+    this.pointers.delete(e.pointerId);
+    if (this.editDrag?.pointerId === e.pointerId) this.endEditDrag(e.type === "pointerup");
+  };
   private onPointerUp = (e: PointerEvent): void => {
     this.pointers.delete(e.pointerId);
+    if (this.editDrag?.pointerId === e.pointerId) { this.down = null; this.endEditDrag(true); return; }
     const d = this.down;
     this.down = null;
     if (this.interactionLocked || !d || d.id !== e.pointerId) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP_PX) return; // that was a drag
     this.callbacks.onPick(this.roomAt(e.clientX, e.clientY));
   };
-  private onPointerCancel = (e: PointerEvent): void => { this.pointers.delete(e.pointerId); this.down = null; };
+  private onPointerCancel = (e: PointerEvent): void => {
+    this.pointers.delete(e.pointerId);
+    this.down = null;
+    if (this.editDrag?.pointerId === e.pointerId) this.endEditDrag(false);
+  };
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.editDrag) { if (e.pointerId === this.editDrag.pointerId) this.moveEditDrag(e); return; }
     if (this.interactionLocked || e.pointerType !== "mouse" || e.buttons !== 0) return;
     const key = this.roomAt(e.clientX, e.clientY);
     this.setHovered(key);

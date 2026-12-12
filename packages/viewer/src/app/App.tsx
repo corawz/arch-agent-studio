@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ModelingSession, type RoomPatch, type ValidationIssue } from "@arch-agent-studio/core";
+import { ModelingSession, type Building, type RoomPatch, type StepResult, type ValidationIssue } from "@arch-agent-studio/core";
 import { I18nProvider, useI18n } from "../i18n/context.js";
 import { LOCALES, localizeReplayError } from "../i18n/messages.js";
 import { buildSceneModel, focusForIssue, type FloorFilter } from "../model/sceneModel.js";
@@ -17,7 +17,9 @@ import {
   type SandboxRoomInput,
   type ViolationKind,
 } from "../model/sandbox.js";
-import { Viewport, type ViewFactory, type ViewHandle } from "../components/Viewport.js";
+import { Viewport, type ViewFactory, type ViewHandle, type ViewportEdit } from "../components/Viewport.js";
+import { rotateRoom90 } from "../model/floorplan2d.js";
+import { DEFAULT_EDIT3D_GRID } from "../model/edit3d.js";
 import {
   ConnectionBadge,
   FloorControls,
@@ -30,11 +32,46 @@ import {
   type WorkspaceMode,
 } from "../components/panels.js";
 import { SandboxPanel } from "../components/SandboxPanel.js";
+import { FloorPlan2D } from "../components/FloorPlan2D.js";
+import { CodePanel } from "../components/CodePanel.js";
+import {
+  canRedo, canUndo, createHistory, pushHistory, redoHistory, restoreSessionToBuilding, undoHistory,
+  type EditHistory,
+} from "../model/history.js";
 import type { RenderStyle } from "../three/SceneView.js";
 import { useLive, useReplay, type ReplayLoader } from "./sources.js";
 
 export type Mode = "live" | "replay";
-type Tab = "studio" | "floors" | "issues" | "steps" | "room";
+type Tab = "studio" | "code" | "floors" | "issues" | "steps" | "room";
+/** Sandbox stage layout: the 2D plan, the 3D model, or both side by side (wide screens only). */
+export type StageView = "2d" | "split" | "3d";
+
+const DESKTOP_QUERY = "(min-width: 768px)";
+function isDesktopNow(): boolean {
+  if (typeof window === "undefined") return true;
+  if (typeof window.matchMedia === "function") return window.matchMedia(DESKTOP_QUERY).matches;
+  return window.innerWidth >= 768;
+}
+/** True on screens wide enough for the side panel and the split 2D/3D stage. */
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(isDesktopNow);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => setDesktop(mq.matches);
+    onChange();
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  return desktop;
+}
+
+/** Keyboard shortcuts must not fire while the user is typing in a form control. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true;
+}
 
 export interface AppProps {
   mode: Mode;
@@ -152,20 +189,75 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const liveSteps = live.state.steps;
   useEffect(() => { if (pinned !== null && pinned >= liveSteps.length) setPinned(null); }, [pinned, liveSteps.length]);
 
-  const syncSandbox = useCallback((session: ModelingSession) => {
+  // One undo/redo history for every sandbox edit, whether it came from the 2D plan or the side panel.
+  // The ref is the value handlers read (several can run before a re-render); the state drives the buttons.
+  const historyRef = useRef<EditHistory<Building> | null>(null);
+  const [history, setHistoryState] = useState<EditHistory<Building> | null>(null);
+  const setHistory = useCallback((h: EditHistory<Building> | null) => { historyRef.current = h; setHistoryState(h); }, []);
+  /**
+   * D-012 (2): after undo/redo the session is rebuilt from a snapshot, so the first `rebuildSteps`
+   * steps of its trace are the rebuild, not edits the user made. 0 when the trace is the user's own.
+   */
+  const [rebuildSteps, setRebuildSteps] = useState(0);
+  /**
+   * How many leading steps of the sandbox trace the user did not make: the preset or imported model
+   * it started from, or the rebuild after undo/redo. The code panel only treats steps after this as
+   * "the latest edit".
+   */
+  const [codeBaseline, setCodeBaseline] = useState(0);
+
+  const showSandboxTrace = useCallback((session: ModelingSession) => {
     const nextSteps = [...session.trace];
     setSandboxSteps(nextSteps);
     setSandboxIndex(nextSteps.length - 1);
   }, []);
 
+  /** After an edit: show the new trace and record the building in the history (a no-op edit adds nothing). */
+  const syncSandbox = useCallback((session: ModelingSession) => {
+    showSandboxTrace(session);
+    const b = session.building;
+    if (!b) return;
+    setHistory(historyRef.current ? pushHistory(historyRef.current, b) : createHistory(b));
+  }, [showSandboxTrace, setHistory]);
+
+  /** A new starting point (preset, imported replay): the old history no longer applies. */
+  const startSandbox = useCallback((session: ModelingSession) => {
+    sandboxSessionRef.current = session;
+    showSandboxTrace(session);
+    setHistory(session.building ? createHistory(session.building) : null);
+    setRebuildSteps(0);
+    setCodeBaseline(session.trace.length);
+  }, [showSandboxTrace, setHistory]);
+
   const ensureSandboxSession = useCallback((): ModelingSession => {
-    if (!sandboxSessionRef.current) {
-      const s = createPresetSession();
-      sandboxSessionRef.current = s;
-      syncSandbox(s);
+    if (!sandboxSessionRef.current) startSandbox(createPresetSession());
+    return sandboxSessionRef.current!;
+  }, [startSandbox]);
+
+  /** Move to another history state and write it back into a fresh session (the single source of truth). */
+  const travelHistory = useCallback((direction: "undo" | "redo") => {
+    const current = historyRef.current;
+    if (!current) return;
+    const next = direction === "undo" ? undoHistory(current) : redoHistory(current);
+    if (next === current) return;
+    const snapshot = next.present.snapshot;
+    let session: ModelingSession;
+    try {
+      session = restoreSessionToBuilding(snapshot);
+    } catch {
+      // Only a building the core could not have produced gets here; rebuild it the lenient way.
+      session = createSessionFromBuilding(snapshot);
     }
-    return sandboxSessionRef.current;
-  }, [syncSandbox]);
+    sandboxSessionRef.current = session;
+    setHistory(next);
+    setRebuildSteps(session.trace.length);
+    setCodeBaseline(session.trace.length);
+    setLastRepair(null);
+    setLastActionError(null);
+    showSandboxTrace(session);
+  }, [setHistory, showSandboxTrace]);
+  const handleUndo = useCallback(() => travelHistory("undo"), [travelHistory]);
+  const handleRedo = useCallback(() => travelHistory("redo"), [travelHistory]);
 
   const steps =
     mode === "live"
@@ -205,6 +297,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const selected = model?.rooms.find((r) => r.key === selectedKey) ?? null;
   useEffect(() => { setActiveIssue(null); }, [frame.step]);
 
+  const isDesktop = useIsDesktop();
+
   const switchWorkspace = useCallback((next: WorkspaceMode) => {
     setWorkspaceMode(next);
     setSelectedKey(null);
@@ -213,11 +307,12 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
     if (next === "sandbox") {
       ensureSandboxSession();
       setTab("studio");
-      setSheetOpen(true);
+      // On a phone the sheet stays down so the 2D plan gets the whole stage; the tab bar opens the forms.
+      setSheetOpen(isDesktop);
     } else {
-      setTab((cur) => (cur === "studio" ? "issues" : cur));
+      setTab((cur) => (cur === "studio" || cur === "code" ? "issues" : cur));
     }
-  }, [ensureSandboxSession]);
+  }, [ensureSandboxSession, isDesktop]);
 
   const replayFinalBuilding = useMemo(() => {
     for (let i = replay.steps.length - 1; i >= 0; i--) {
@@ -229,31 +324,28 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
 
   const handleImportReplay = useCallback(() => {
     if (!replayFinalBuilding) return;
-    const s = createSessionFromBuilding(replayFinalBuilding);
-    sandboxSessionRef.current = s;
     setLastRepair(null);
     setLastActionError(null);
     setSelectedKey(null);
     setFloorFilter("all");
-    syncSandbox(s);
-  }, [replayFinalBuilding, syncSandbox]);
+    startSandbox(createSessionFromBuilding(replayFinalBuilding));
+  }, [replayFinalBuilding, startSandbox]);
 
   const handleResetPreset = useCallback(() => {
-    const s = createPresetSession();
-    sandboxSessionRef.current = s;
     setLastRepair(null);
     setLastActionError(null);
     setSelectedKey(null);
     setFloorFilter("all");
-    syncSandbox(s);
-  }, [syncSandbox]);
+    startSandbox(createPresetSession());
+  }, [startSandbox]);
 
-  const handleAddRoom = useCallback((input: SandboxRoomInput) => {
+  const handleAddRoom = useCallback((input: SandboxRoomInput): StepResult => {
     const s = ensureSandboxSession();
     const res = addSandboxRoom(s, input);
     setLastRepair(null);
     setLastActionError(res.ok ? null : res.error?.message ?? res.summary);
     syncSandbox(s);
+    return res;
   }, [ensureSandboxSession, syncSandbox]);
 
   const handleUpdateRoom = useCallback((floorLevel: number, id: string, patch: RoomPatch) => {
@@ -294,8 +386,105 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
     if (key) {
       setTab(effectiveWorkspace === "sandbox" ? "studio" : "room");
       setSheetOpen(true);
+      // The 2D plan follows the room picked in 3D to its floor.
+      const level = model?.rooms.find((r) => r.key === key)?.floorLevel;
+      if (level !== undefined) setEditFloorPref(level);
     }
-  }, [effectiveWorkspace]);
+  }, [effectiveWorkspace, model]);
+
+  // ---- sandbox stage: 2D plan / split / 3D
+  const [stageViewPref, setStageViewPref] = useState<StageView | null>(null);
+  const sandboxActive = mode === "replay" && effectiveWorkspace === "sandbox";
+  // 3D editing writes through the same handler as the 2D plan and the side form: one model, one history.
+  const sandboxStale = index < steps.length - 1;
+  // The code panel always describes the current model, also while an earlier step is on screen.
+  const sandboxLatest = useMemo(() => (sandboxActive ? frameAt(sandboxSteps, sandboxSteps.length - 1) : null), [sandboxActive, sandboxSteps]);
+  const codeUserSteps = useMemo(() => sandboxSteps.slice(codeBaseline), [sandboxSteps, codeBaseline]);
+  const codeSelectedRoom = useMemo(
+    () => (selected ? { floorLevel: selected.floorLevel, roomId: selected.roomId } : null),
+    [selected?.floorLevel, selected?.roomId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const sandboxScene = frame.scene;
+  const viewportEdit = useMemo<ViewportEdit | undefined>(() => {
+    if (!sandboxActive) return undefined;
+    return {
+      grid: DEFAULT_EDIT3D_GRID,
+      stale: sandboxStale,
+      onShowLatest: () => setSandboxIndex(steps.length - 1),
+      onCommitRoomPatch: (floorLevel, roomId, patch) => handleUpdateRoom(floorLevel, roomId, patch),
+      onRotateRoom: (floorLevel, roomId, direction) => {
+        // An earlier step is on screen: the first press only returns to the current model (same rule as the 2D plan).
+        if (sandboxStale) { setSandboxIndex(steps.length - 1); return; }
+        const room = sandboxScene?.floors.find((f) => f.level === floorLevel)?.rooms.find((r) => r.id === roomId);
+        if (!room) return;
+        const r = rotateRoom90(room, direction, { grid: DEFAULT_EDIT3D_GRID });
+        handleUpdateRoom(floorLevel, roomId, {
+          x: r.x, y: r.y, width: r.width, depth: r.depth,
+          ...(r.openings !== undefined ? { openings: r.openings } : {}),
+        });
+      },
+    };
+  }, [sandboxActive, sandboxStale, sandboxScene, steps.length, handleUpdateRoom]);
+  // Wide screens open side by side; a phone shows one view at a time and never the split.
+  const wantedView: StageView = stageViewPref ?? (isDesktop ? "split" : "2d");
+  const stageView: StageView = !sandboxActive ? "3d" : !isDesktop && wantedView === "split" ? "2d" : wantedView;
+
+  // The floor the 2D plan edits. A single floor shown in 3D is the one being edited; with all
+  // floors shown it is the last one chosen (the ground floor to begin with).
+  const [editFloorPref, setEditFloorPref] = useState<number | null>(null);
+  useEffect(() => { if (filter !== "all") setEditFloorPref(filter); }, [filter]);
+  const editFloor: number =
+    filter !== "all" ? filter
+    : editFloorPref !== null && levels.includes(editFloorPref) ? editFloorPref
+    : levels.includes(0) ? 0 : levels[0] ?? 0;
+
+  const handlePlanSelectRoom = useCallback((roomId: string | null) => {
+    const key = roomId === null ? null : model?.rooms.find((r) => r.floorLevel === editFloor && r.roomId === roomId)?.key ?? null;
+    setSelectedKey(key);
+  }, [model, editFloor]);
+
+  const handlePlanAddRoom = useCallback((input: SandboxRoomInput & { id: string }) => {
+    const res = handleAddRoom(input);
+    // Same key the scene model gives a room whose id is unique on its floor.
+    if (res.ok) setSelectedKey(`${input.floorLevel}/${input.id}`);
+  }, [handleAddRoom]);
+
+  const handleSelectEditFloor = useCallback((level: number) => {
+    setEditFloorPref(level);
+    setFloorFilter(level); // show that floor on its own in 3D too, so the edit is not hidden under the floors above
+    setSelectedKey(null);
+  }, []);
+
+  const handleAddFloor = useCallback(() => {
+    const s = ensureSandboxSession();
+    const existing = s.building?.floors.map((f) => f.level) ?? [];
+    const level = existing.length > 0 ? Math.max(...existing) + 1 : 0;
+    const res = s.upsertFloor({ level, name: t.planNewFloorName(level) });
+    setLastRepair(null);
+    setLastActionError(res.ok ? null : res.error?.message ?? res.summary);
+    syncSandbox(s);
+    if (res.ok) {
+      setEditFloorPref(level);
+      setFloorFilter(level);
+      setSelectedKey(null);
+    }
+  }, [ensureSandboxSession, syncSandbox, t]);
+
+  // Undo / redo from the keyboard, anywhere in the sandbox except while typing in a form control.
+  useEffect(() => {
+    if (!sandboxActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTypingTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      const redo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey && e.ctrlKey);
+      const undo = key === "z" && !e.shiftKey;
+      if (!undo && !redo) return;
+      e.preventDefault();
+      if (undo) handleUndo(); else handleRedo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sandboxActive, handleUndo, handleRedo]);
 
   const selectIssue = useCallback((issue: ValidationIssue, i: number) => {
     setActiveIssue(i);
@@ -343,11 +532,12 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
 
   const visibleTabs: readonly Tab[] =
     effectiveWorkspace === "sandbox"
-      ? (["studio", "floors", "issues", "steps", "room"] as const)
+      ? (["studio", "code", "floors", "issues", "steps", "room"] as const)
       : (["floors", "issues", "steps", "room"] as const);
 
   const tabLabel: Record<Tab, string> = {
     studio: t.tabStudio,
+    code: t.tabCode,
     floors: t.tabFloors,
     issues: t.tabIssues,
     steps: t.tabSteps,
@@ -355,7 +545,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   };
 
   return (
-    <div className="app" data-mode={mode} data-workspace={effectiveWorkspace} data-sheet={sheetOpen ? "open" : "closed"}>
+    <div className="app" data-mode={mode} data-workspace={effectiveWorkspace} data-sheet={sheetOpen ? "open" : "closed"}
+      {...(sandboxActive ? { "data-stage-view": stageView, "data-rebuild-steps": rebuildSteps } : {})}>
       <header className="topbar">
         <h1 title={title}>{title}</h1>
         <div className="topbar-badges">
@@ -379,6 +570,41 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
       )}
 
       <main className="stage">
+        {sandboxActive && (
+          <div className="stage-switch" role="group" aria-label={t.viewSwitchAria} data-testid="stage-view-switch">
+            <button type="button" aria-pressed={stageView === "2d"} onClick={() => setStageViewPref("2d")} data-testid="stage-view-2d">{t.view2d}</button>
+            {isDesktop && (
+              <button type="button" aria-pressed={stageView === "split"} onClick={() => setStageViewPref("split")} data-testid="stage-view-split">{t.viewSplit}</button>
+            )}
+            <button type="button" aria-pressed={stageView === "3d"} onClick={() => setStageViewPref("3d")} data-testid="stage-view-3d">{t.view3d}</button>
+          </div>
+        )}
+        <div className="stage-views" data-view={stageView}>
+        {sandboxActive && (
+          // Stays mounted while 3D alone is shown, so the tool, snap step and zoom survive a look at the model.
+          <div className="stage-pane-2d" hidden={stageView === "3d"}>
+          <FloorPlan2D
+            building={frame.scene}
+            validation={frame.validation}
+            floorLevel={editFloor}
+            selectedRoomId={selected && selected.floorLevel === editFloor ? selected.roomId : null}
+            canUndo={!!history && canUndo(history)}
+            canRedo={!!history && canRedo(history)}
+            onSelectRoom={handlePlanSelectRoom}
+            onAddRoom={handlePlanAddRoom}
+            onUpdateRoom={handleUpdateRoom}
+            onDeleteRoom={handleDeleteRoom}
+            onSelectFloor={handleSelectEditFloor}
+            onAddFloor={handleAddFloor}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            actionError={lastActionError}
+            stale={index < steps.length - 1}
+            onShowLatest={() => setSandboxIndex(steps.length - 1)}
+          />
+          </div>
+        )}
+        <div className="stage-pane-3d" hidden={stageView === "2d"}>
         <Viewport
           ref={view}
           model={model}
@@ -389,7 +615,10 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
           emptyHint={emptyHint}
           activeCaseId={mode === "replay" && effectiveWorkspace === "replay" ? replay.currentId : null}
           {...(createView ? { createView } : {})}
+          {...(viewportEdit ? { edit: viewportEdit } : {})}
         />
+        </div>
+        </div>
       </main>
 
       <aside className="panel" data-tab={tab} aria-label={t.modelDetailsAria}>
@@ -442,6 +671,14 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
               onDeleteRoom={handleDeleteRoom}
               onTriggerViolation={handleTriggerViolation}
               onAutoRepair={handleAutoRepair}
+            />
+          )}
+          {sandboxActive && sandboxLatest && (
+            <CodePanel
+              building={sandboxLatest.scene}
+              userSteps={codeUserSteps}
+              validation={sandboxLatest.validation}
+              selectedRoom={codeSelectedRoom}
             />
           )}
           <FloorControls floors={model?.floors ?? []} floorFilter={filter} explode={explode} onFilter={setFloorFilter} onExplode={setExplode} />

@@ -1,7 +1,9 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.js";
 import { describeSize, gridCellFor, type RoomBox, type SceneModel, type Vec3 } from "../model/sceneModel.js";
-import type { RenderStyle, SceneViewCallbacks } from "../three/SceneView.js";
+import type { EditModeOptions, RenderStyle, SceneViewCallbacks } from "../three/SceneView.js";
+import { describeEditSize, type RoomGeometryPatch } from "../model/edit3d.js";
+import type { PlanRect, RotateDirection } from "../model/floorplan2d.js";
 import type { GoldRevealMode } from "../three/goldReveal.js";
 import { getShowcaseCutscene } from "../three/cutscenes.js";
 
@@ -18,7 +20,22 @@ export interface ViewLike extends ViewHandle {
   setInteractionLocked?(locked: boolean): void;
   setCutsceneActive?(active: boolean, fallbackToLive?: boolean): void;
   replayGoldReveal?(mode?: GoldRevealMode): void;
+  /** Optional: direct editing of the selected room. Views without it are simply read-only. */
+  setEditMode?(options: EditModeOptions): void;
   dispose(): void;
+}
+
+/** Hooks for editing the selected room from the 3D view. Passed only where editing is allowed (free build). */
+export interface ViewportEdit {
+  /** A 3D drag was released: write the change to the one shared model. */
+  onCommitRoomPatch(floorLevel: number, roomId: string, patch: RoomGeometryPatch): void;
+  onRotateRoom(floorLevel: number, roomId: string, direction: RotateDirection): void;
+  /** Grid step for 3D drags in metres. Default 0.25. */
+  grid?: number;
+  /** The screen shows an earlier step: dragging is held back until the current model is shown again. */
+  stale?: boolean;
+  /** Return to the current model (used when the drag switch is pressed while an earlier step is on screen). */
+  onShowLatest?(): void;
 }
 export type ViewFactory = (container: HTMLElement, callbacks: SceneViewCallbacks) => ViewLike | Promise<ViewLike>;
 
@@ -41,7 +58,11 @@ interface Props {
   emptyHint: string;
   /** Active showcase replay case ID (null in live/sandbox mode). */
   activeCaseId?: string | null;
+  /** Present only in free build; absent means the view is read-only. */
+  edit?: ViewportEdit;
 }
+
+const fmtM = (n: number): string => String(Math.round(n * 100) / 100);
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || !(target instanceof HTMLElement)) return false;
@@ -58,7 +79,7 @@ function prefersReducedMotion(): boolean {
 }
 
 export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
-  { model, selectedKey, styleMode, onStyleMode, onPick, createView = defaultViewFactory, emptyHint, activeCaseId = null },
+  { model, selectedKey, styleMode, onStyleMode, onPick, createView = defaultViewFactory, emptyHint, activeCaseId = null, edit },
   ref,
 ) {
   const { t } = useI18n();
@@ -68,6 +89,9 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
 
   const [failed, setFailed] = useState(false);
   const [tip, setTip] = useState<{ room: RoomBox; x: number; y: number } | null>(null);
+  // 3D drag editing is a deliberate switch, off by default: an orbiting drag can never move a room by accident.
+  const [dragEdit, setDragEdit] = useState(false);
+  const [editPreview, setEditPreview] = useState<PlanRect | null>(null);
 
   // Genshin-style pre-rendered cutscene state
   const cutscene = getShowcaseCutscene(activeCaseId);
@@ -83,8 +107,11 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   const safetyTimer = useRef<number | null>(null);
   const cutsceneActive = cutscenePhase !== "idle";
 
-  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive });
-  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive };
+  const editRoom = edit && model ? model.rooms.find((r) => r.key === selectedKey && !r.degenerate) ?? null : null;
+  const editOn = !!edit && dragEdit && !edit.stale;
+  const editGrid = edit?.grid;
+  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid });
+  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid };
 
   const clearCutsceneTimers = useCallback(() => {
     if (fadeTimer.current !== null) {
@@ -203,6 +230,13 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
           onSceneReady: (ready) => {
             if (!cancelled) setSceneReady(ready);
           },
+          onCommitRoomPatch: (floorLevel, roomId, patch) => {
+            const e = latest.current.edit;
+            if (e && latest.current.editOn) e.onCommitRoomPatch(floorLevel, roomId, patch);
+          },
+          onEditPreview: (rect) => {
+            if (!cancelled) setEditPreview(rect);
+          },
         }),
       )
       .then((v) => {
@@ -218,6 +252,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
         v.setStyle?.(latest.current.styleMode);
         v.setAriaLabel?.(latest.current.canvasAria);
         v.setModel(latest.current.model, latest.current.selectedKey);
+        if (latest.current.editOn) v.setEditMode?.({ enabled: true, ...(latest.current.editGrid !== undefined ? { grid: latest.current.editGrid } : {}) });
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -233,6 +268,13 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   useEffect(() => { view.current?.setSelected(selectedKey); }, [selectedKey]);
   useEffect(() => { view.current?.setStyle?.(styleMode); }, [styleMode]);
   useEffect(() => { view.current?.setAriaLabel?.(t.canvasAria); }, [t.canvasAria]);
+  useEffect(() => {
+    view.current?.setEditMode?.({ enabled: editOn, ...(editGrid !== undefined ? { grid: editGrid } : {}) });
+    if (!editOn) setEditPreview(null);
+  }, [editOn, editGrid]);
+  // Leaving free build switches the drag toggle back off, so the next visit starts read-safe again.
+  const editable = !!edit;
+  useEffect(() => { if (!editable) setDragEdit(false); }, [editable]);
 
   const triggerCutsceneReplay = useCallback(() => {
     if (!cutscene) return;
@@ -310,6 +352,19 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
       {failed && <p className="viewport-note" role="status">{t.noWebglNote}</p>}
       {!failed && !model && <p className="viewport-note" role="status">{emptyHint}</p>}
       {!failed && model && <span className="grid-scale" data-testid="grid-scale">{t.gridScale(gridCellFor(model.footprint))}</span>}
+
+      {!failed && edit && editRoom && !cutsceneActive && (
+        <div className="edit3d-bar" role="group" aria-label={t.edit3dBarAria} data-testid="edit3d-bar">
+          <button type="button" onClick={() => edit.onRotateRoom(editRoom.floorLevel, editRoom.roomId, "ccw")} aria-label={t.planRotateCcw} title={t.planRotateCcw} data-testid="edit3d-rotate-ccw">↺ 90°</button>
+          <button type="button" onClick={() => edit.onRotateRoom(editRoom.floorLevel, editRoom.roomId, "cw")} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="edit3d-rotate-cw">↻ 90°</button>
+          <button type="button" className="edit3d-toggle" aria-pressed={editOn} onClick={() => { if (edit.stale) { edit.onShowLatest?.(); setDragEdit(true); } else setDragEdit((v) => !v); }} title={t.edit3dDragTitle} data-testid="edit3d-drag-toggle">{t.edit3dDrag}</button>
+          {editOn && (
+            <span className="edit3d-size" data-testid="edit3d-size" aria-live="off">
+              {describeEditSize(editPreview ?? editRoom)}{editPreview ? ` · x ${fmtM(editPreview.x)}, y ${fmtM(editPreview.y)}` : ""}
+            </span>
+          )}
+        </div>
+      )}
 
       {!failed && (
         <div className="viewport-controls">

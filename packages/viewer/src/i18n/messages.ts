@@ -255,6 +255,64 @@ export interface Messages {
   sandboxAddBtn: string;
   sandboxApplyBtn: string;
   sandboxDeleteBtn: string;
+  // Phase 2 / WP2: 2D floor plan editor
+  viewSwitchAria: string;
+  view2d: string;
+  viewSplit: string;
+  view3d: string;
+  planAria: string;
+  planToolsAria: string;
+  planToolSelect: string;
+  planToolDraw: string;
+  planToolDoor: string;
+  planToolWindow: string;
+  planDrawTypeAria: string;
+  planRotateCw: string;
+  planRotateCcw: string;
+  edit3dBarAria: string;
+  edit3dDrag: string;
+  edit3dDragTitle: string;
+  planDelete: string;
+  planDeleteAria: string;
+  planUndo: string;
+  planRedo: string;
+  planSnapAria: string;
+  planSnapOff: string;
+  planZoomIn: string;
+  planZoomOut: string;
+  planFit: string;
+  planFloorAria: string;
+  planAddFloor: string;
+  planNewFloorName: (level: number) => string;
+  planNewRoomName: (type: RoomType) => string;
+  planHintSelect: string;
+  planHintDraw: string;
+  planHintDoor: string;
+  planHintWindow: string;
+  planNoWall: string;
+  planNoFreeSpot: string;
+  planEmpty: string;
+  planShowingLatest: string;
+  tabCode: string;
+  codeTitle: string;
+  codeFormatAria: string;
+  codeFormatMcp: string;
+  codeFormatTs: string;
+  codeFormatHandoff: string;
+  codeModeAria: string;
+  codeModeFull: string;
+  codeModeIncremental: string;
+  codeAria: (format: string, mode: string) => string;
+  codeEmpty: string;
+  codeCopy: string;
+  codeCopied: string;
+  codeCopyFailed: string;
+  codeDownload: string;
+  codeLegendSelected: string;
+  codeLegendLatest: string;
+  codeNoteCustomId: string;
+  codeNoteNoEdit: string;
+  codeNoteCutText: string;
   sandboxSelectRoomHint: string;
 }
 
@@ -453,6 +511,63 @@ const EN: Messages = {
   sandboxAddBtn: "Add Room",
   sandboxApplyBtn: "Apply Changes",
   sandboxDeleteBtn: "Delete Room",
+  viewSwitchAria: "View layout",
+  view2d: "2D Plan",
+  viewSplit: "Split 2D/3D",
+  view3d: "3D Model",
+  planAria: "2D floor plan editor",
+  planToolsAria: "Floor plan tools",
+  planToolSelect: "Select",
+  planToolDraw: "Draw room",
+  planToolDoor: "Door",
+  planToolWindow: "Window",
+  planDrawTypeAria: "Type of the new room",
+  planRotateCw: "Rotate 90° clockwise",
+  planRotateCcw: "Rotate 90° anticlockwise",
+  edit3dBarAria: "3D room editing",
+  edit3dDrag: "Drag edit",
+  edit3dDragTitle: "Turn on to drag the selected room or its handles in 3D to move and resize it. Off: dragging only moves the camera.",
+  planDelete: "Delete",
+  planDeleteAria: "Delete the selected room, door or window",
+  planUndo: "Undo",
+  planRedo: "Redo",
+  planSnapAria: "Snap to grid",
+  planSnapOff: "Snap off",
+  planZoomIn: "Zoom in",
+  planZoomOut: "Zoom out",
+  planFit: "Fit",
+  planFloorAria: "Floor being edited",
+  planAddFloor: "+ Floor",
+  planHintSelect: "Tap a room to select it. Drag it to move, drag a handle to resize, drag a door or window along its wall.",
+  planHintDraw: "Drag on the plan to draw a new room.",
+  planHintDoor: "Tap on or next to a room wall to place a door.",
+  planHintWindow: "Tap on or next to a room wall to place a window.",
+  planNoWall: "Tap on or right next to a room wall.",
+  planNoFreeSpot: "No free space left on that wall.",
+  planEmpty: "No floor to edit yet.",
+  planShowingLatest: "Back to the current model. Edits apply to it, not to an earlier step.",
+  tabCode: "Code",
+  codeTitle: "Live code",
+  codeFormatAria: "Code format",
+  codeFormatMcp: "MCP JSON",
+  codeFormatTs: "TypeScript",
+  codeFormatHandoff: "AI handoff",
+  codeModeAria: "How much code",
+  codeModeFull: "Whole building",
+  codeModeIncremental: "Latest edit",
+  codeAria: (format, mode) => `Generated code: ${format}, ${mode}`,
+  codeEmpty: "No model yet, so there is no code.",
+  codeCopy: "Copy code",
+  codeCopied: "Copied",
+  codeCopyFailed: "Could not copy. Select the code and copy it by hand.",
+  codeDownload: "Download file",
+  codeLegendSelected: "Selected room",
+  codeLegendLatest: "Your latest edit",
+  codeNoteCustomId: 'This building has a custom id. The core library accepts it, but a real MCP server does not: remove "id" from create_building before sending it there.',
+  codeNoteNoEdit: "No edit of yours has been recorded yet, so there is no latest-edit code. Edit the model and it appears here.",
+  codeNoteCutText: "A text in this edit is longer than 500 characters and was shortened in the record. Use the whole-building code for the full text.",
+  planNewFloorName: (level) => (level < 0 ? `Basement ${-level}` : `Floor ${level + 1}`),
+  planNewRoomName: (type) => type.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()),
   sandboxSelectRoomHint: "Tap any room in the 3D view to edit or delete it.",
 };
 
@@ -709,6 +824,63 @@ const ZH_CN: Messages = {
   sandboxAddBtn: "添加房间",
   sandboxApplyBtn: "应用修改",
   sandboxDeleteBtn: "删除房间",
+  viewSwitchAria: "视图布局",
+  view2d: "2D 平面",
+  viewSplit: "分屏 2D/3D",
+  view3d: "3D 模型",
+  planAria: "2D 平面编辑器",
+  planToolsAria: "平面工具",
+  planToolSelect: "选择",
+  planToolDraw: "画房间",
+  planToolDoor: "门",
+  planToolWindow: "窗",
+  planDrawTypeAria: "新房间的类型",
+  planRotateCw: "顺时针旋转 90°",
+  planRotateCcw: "逆时针旋转 90°",
+  edit3dBarAria: "3D 房间编辑",
+  edit3dDrag: "拖拽编辑",
+  edit3dDragTitle: "打开后，可在 3D 里拖动选中的房间或手柄来移动、缩放。关闭时拖动只转动镜头。",
+  planDelete: "删除",
+  planDeleteAria: "删除选中的房间或门窗",
+  planUndo: "撤销",
+  planRedo: "重做",
+  planSnapAria: "网格吸附",
+  planSnapOff: "吸附关",
+  planZoomIn: "放大",
+  planZoomOut: "缩小",
+  planFit: "适配",
+  planFloorAria: "正在编辑的楼层",
+  planAddFloor: "+ 楼层",
+  planHintSelect: "点房间选中；拖房间移动，拖手柄缩放，沿墙拖动门窗。",
+  planHintDraw: "在平面上拖一个框，画出新房间。",
+  planHintDoor: "点房间的墙边放一扇门。",
+  planHintWindow: "点房间的墙边放一扇窗。",
+  planNoWall: "请点在房间的墙上或墙边。",
+  planNoFreeSpot: "这面墙没有空位了。",
+  planEmpty: "还没有可编辑的楼层。",
+  planShowingLatest: "已回到当前模型。编辑只作用于当前模型，不作用于较早的步骤。",
+  tabCode: "代码",
+  codeTitle: "实时代码",
+  codeFormatAria: "代码格式",
+  codeFormatMcp: "MCP JSON",
+  codeFormatTs: "TypeScript",
+  codeFormatHandoff: "AI 交接包",
+  codeModeAria: "代码范围",
+  codeModeFull: "整楼脚本",
+  codeModeIncremental: "最近一步增量",
+  codeAria: (format, mode) => `生成的代码：${format}，${mode}`,
+  codeEmpty: "还没有模型，所以没有代码。",
+  codeCopy: "复制代码",
+  codeCopied: "已复制",
+  codeCopyFailed: "复制失败，请手动选中代码复制。",
+  codeDownload: "下载文件",
+  codeLegendSelected: "选中的房间",
+  codeLegendLatest: "你最近的一次编辑",
+  codeNoteCustomId: '这栋楼用了自定义 id。核心库接受它，但真正的 MCP 服务器不接受：发过去之前请删掉 create_building 里的 "id"。',
+  codeNoteNoEdit: "还没有记录到你的编辑，所以没有增量代码。改一下模型，这里就会出现。",
+  codeNoteCutText: "这次编辑里有一段文字超过 500 个字符，在记录中被截短了。完整文字请用整楼脚本。",
+  planNewFloorName: (level) => (level < 0 ? `地下 ${-level} 层` : `${level + 1} 层`),
+  planNewRoomName: (type) => ZH_CN_TYPES[type],
   sandboxSelectRoomHint: "点击 3D 沙盘中的任意房间即可编辑参数或删除。",
 };
 
@@ -863,6 +1035,63 @@ const ZH_HK: Messages = {
   sandboxAddBtn: "新增房間",
   sandboxApplyBtn: "應用修改",
   sandboxDeleteBtn: "刪除房間",
+  viewSwitchAria: "視圖佈局",
+  view2d: "2D 平面",
+  viewSplit: "分屏 2D/3D",
+  view3d: "3D 模型",
+  planAria: "2D 平面編輯器",
+  planToolsAria: "平面工具",
+  planToolSelect: "選取",
+  planToolDraw: "畫房間",
+  planToolDoor: "門",
+  planToolWindow: "窗",
+  planDrawTypeAria: "新房間的類型",
+  planRotateCw: "順時針旋轉 90°",
+  planRotateCcw: "逆時針旋轉 90°",
+  edit3dBarAria: "3D 房間編輯",
+  edit3dDrag: "拖動編輯",
+  edit3dDragTitle: "開啟後，可在 3D 內拖動選中的房間或控制點來移動、縮放。關閉時拖動只轉動鏡頭。",
+  planDelete: "刪除",
+  planDeleteAria: "刪除所選的房間或門窗",
+  planUndo: "撤銷",
+  planRedo: "重做",
+  planSnapAria: "網格吸附",
+  planSnapOff: "吸附關",
+  planZoomIn: "放大",
+  planZoomOut: "縮細",
+  planFit: "適配",
+  planFloorAria: "正在編輯的樓層",
+  planAddFloor: "+ 樓層",
+  planHintSelect: "點擊房間即可選取；拖動房間可移動，拖動手柄可縮放，門窗可沿牆拖動。",
+  planHintDraw: "在平面上拖出一個方框，即可畫出新房間。",
+  planHintDoor: "點擊房間的牆邊，即可放置一道門。",
+  planHintWindow: "點擊房間的牆邊，即可放置一扇窗。",
+  planNoWall: "請點擊房間的牆上或牆邊。",
+  planNoFreeSpot: "這面牆已沒有空位。",
+  planEmpty: "尚未有可編輯的樓層。",
+  planShowingLatest: "已返回目前的模型。編輯只會作用於目前的模型，而非較早的步驟。",
+  tabCode: "代碼",
+  codeTitle: "即時代碼",
+  codeFormatAria: "代碼格式",
+  codeFormatMcp: "MCP JSON",
+  codeFormatTs: "TypeScript",
+  codeFormatHandoff: "AI 交接包",
+  codeModeAria: "代碼範圍",
+  codeModeFull: "整幢腳本",
+  codeModeIncremental: "最近一步增量",
+  codeAria: (format, mode) => `生成的代碼：${format}，${mode}`,
+  codeEmpty: "尚未有模型，因此沒有代碼。",
+  codeCopy: "複製代碼",
+  codeCopied: "已複製",
+  codeCopyFailed: "複製失敗，請手動選取代碼後複製。",
+  codeDownload: "下載檔案",
+  codeLegendSelected: "選中的房間",
+  codeLegendLatest: "你最近一次編輯",
+  codeNoteCustomId: '這幢建築用了自訂 id。核心程式庫接受，但真正的 MCP 伺服器不接受：傳送前請刪除 create_building 內的 "id"。',
+  codeNoteNoEdit: "尚未記錄到你的編輯，因此沒有增量代碼。修改模型後便會在這裏出現。",
+  codeNoteCutText: "這次編輯有一段文字超過 500 個字元，在記錄內已被截短。完整文字請用整幢腳本。",
+  planNewFloorName: (level) => (level < 0 ? `地庫 ${-level} 層` : `${level + 1} 樓`),
+  planNewRoomName: (type) => ZH_HK_TYPES[type],
   sandboxSelectRoomHint: "點擊 3D 沙盤中的任意房間即可編輯參數或刪除。",
 };
 
@@ -1017,6 +1246,63 @@ const CA: Messages = {
   sandboxAddBtn: "Afegeix estança",
   sandboxApplyBtn: "Aplica els canvis",
   sandboxDeleteBtn: "Suprimeix estança",
+  viewSwitchAria: "Disposició de la vista",
+  view2d: "Planta 2D",
+  viewSplit: "Dividit 2D/3D",
+  view3d: "Model 3D",
+  planAria: "Editor de planta 2D",
+  planToolsAria: "Eines de la planta",
+  planToolSelect: "Selecciona",
+  planToolDraw: "Dibuixa estança",
+  planToolDoor: "Porta",
+  planToolWindow: "Finestra",
+  planDrawTypeAria: "Tipus de la nova estança",
+  planRotateCw: "Gira 90° en sentit horari",
+  planRotateCcw: "Gira 90° en sentit antihorari",
+  edit3dBarAria: "Edició 3D de l’espai",
+  edit3dDrag: "Editar arrossegant",
+  edit3dDragTitle: "Activa-ho per arrossegar en 3D l’espai seleccionat o les seves nanses per moure’l i redimensionar-lo. Desactivat, arrossegar només mou la càmera.",
+  planDelete: "Suprimeix",
+  planDeleteAria: "Suprimeix l'estança, la porta o la finestra seleccionada",
+  planUndo: "Desfés",
+  planRedo: "Refés",
+  planSnapAria: "Ajusta a la quadrícula",
+  planSnapOff: "Sense ajust",
+  planZoomIn: "Amplia",
+  planZoomOut: "Redueix",
+  planFit: "Ajusta",
+  planFloorAria: "Planta que s'edita",
+  planAddFloor: "+ Planta",
+  planHintSelect: "Toca una estança per seleccionar-la. Arrossega-la per moure-la, arrossega una nansa per redimensionar-la, arrossega una porta o finestra al llarg de la paret.",
+  planHintDraw: "Arrossega sobre la planta per dibuixar una estança nova.",
+  planHintDoor: "Toca una paret d'una estança, o just al costat, per posar-hi una porta.",
+  planHintWindow: "Toca una paret d'una estança, o just al costat, per posar-hi una finestra.",
+  planNoWall: "Toca una paret d'una estança o just al costat.",
+  planNoFreeSpot: "No queda espai lliure en aquesta paret.",
+  planEmpty: "Encara no hi ha cap planta per editar.",
+  planShowingLatest: "Has tornat al model actual. Les edicions s'hi apliquen, no a un pas anterior.",
+  tabCode: "Codi",
+  codeTitle: "Codi en viu",
+  codeFormatAria: "Format del codi",
+  codeFormatMcp: "MCP JSON",
+  codeFormatTs: "TypeScript",
+  codeFormatHandoff: "Traspàs a la IA",
+  codeModeAria: "Abast del codi",
+  codeModeFull: "Tot l’edifici",
+  codeModeIncremental: "Última edició",
+  codeAria: (format, mode) => `Codi generat: ${format}, ${mode}`,
+  codeEmpty: "Encara no hi ha cap model i, per tant, tampoc codi.",
+  codeCopy: "Copia el codi",
+  codeCopied: "Copiat",
+  codeCopyFailed: "No s’ha pogut copiar. Selecciona el codi i copia’l a mà.",
+  codeDownload: "Baixa el fitxer",
+  codeLegendSelected: "Espai seleccionat",
+  codeLegendLatest: "La teva última edició",
+  codeNoteCustomId: 'Aquest edifici té un id personalitzat. La biblioteca central l’accepta, però un servidor MCP real no: treu "id" de create_building abans d’enviar-l’hi.',
+  codeNoteNoEdit: "Encara no s’ha registrat cap edició teva i, per tant, no hi ha codi incremental. Edita el model i apareixerà aquí.",
+  codeNoteCutText: "Un text d’aquesta edició té més de 500 caràcters i s’ha escurçat al registre. Fes servir el codi de tot l’edifici per tenir el text sencer.",
+  planNewFloorName: (level) => (level < 0 ? `Soterrani ${-level}` : `Planta ${level + 1}`),
+  planNewRoomName: (type) => CA_TYPES[type],
   sandboxSelectRoomHint: "Prem qualsevol estança a la vista 3D per editar-la o suprimir-la.",
 };
 
