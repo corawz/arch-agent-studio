@@ -1,4 +1,5 @@
 import type { Messages } from "./messages.js";
+import type { BlueprintLabels } from "../model/blueprintExport.js";
 
 /**
  * Display-only localization of the names the free-build presets write into the model (Phase 2.5).
@@ -23,11 +24,12 @@ function lookup(table: Readonly<Record<string, string>>, name: string): string {
   return Object.prototype.hasOwnProperty.call(table, name) ? table[name]! : name;
 }
 
-/** The English names the presets and demo violations write (see `model/sandbox.ts`). */
-export const PRESET_BUILDING_NAMES = ["Corner Café Sandbox"] as const;
-export const PRESET_FLOOR_NAMES = ["1F Café", "2F Studio"] as const;
+/** The English names the starter templates and demo violations write (see `model/sandbox.ts`). */
+export const PRESET_BUILDING_NAMES = ["Corner Café Sandbox", "Blank Canvas", "Cozy Studio Flat", "Two-Bedroom Home"] as const;
+export const PRESET_FLOOR_NAMES = ["1F Café", "2F Studio", "1F"] as const;
 export const PRESET_ROOM_NAMES = [
   "Corner Lobby", "Café Hall", "Stair Corridor", "Kitchen & Bar", "Restroom", "Reading Lounge", "Design Studio", "Upper Landing",
+  "Entry", "Living & Bedroom", "Kitchen", "Dining Nook", "Bathroom", "Living & Dining", "Hallway", "Master Bedroom", "Second Bedroom",
   "Overlap Demo", "Out-of-Bounds Demo", "Narrow Room Demo", "Demo Room", "Room A", "Room B",
 ] as const;
 
@@ -52,4 +54,14 @@ export function fitLabel(text: string, units: number, minUnits = 3): string {
     out += ch; w += cw;
   }
   return `${out.trimEnd()}…`;
+}
+
+/** The words and name lookups the blueprint export prints, in the language on screen (Phase 2.9). */
+export function blueprintLabels(t: Messages): BlueprintLabels {
+  return {
+    buildingName: (b) => localizeBuildingName(b, t),
+    floorName: (f) => localizeFloorName(f, t),
+    roomName: (r) => localizeRoomName(r, t),
+    ...t.blueprint,
+  };
 }

@@ -9,14 +9,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ROOM_COLORS, ROOM_TYPES, type Building, type Opening, type Room, type RoomPatch, type RoomType, type ValidationReport } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
-import { fitLabel, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
+import { blueprintLabels, fitLabel, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
+import { buildBlueprintPayload } from "../model/blueprintExport.js";
 import { buildSceneModel, type RoomBox } from "../model/sceneModel.js";
-import { generateUniqueRoomId, type SandboxRoomInput } from "../model/sandbox.js";
+import { SANDBOX_TEMPLATES, generateUniqueRoomId, isSandboxTemplateId, triggerBrowserDownload, type SandboxRoomInput, type SandboxTemplateId } from "../model/sandbox.js";
 import { LOUPE_ZOOM, computeLoupeLayout, computeLoupeViewBox } from "../model/loupe.js";
 import {
-  DEFAULT_OPENING_WIDTH, RESIZE_HANDLES, addRoomOpening, createPlanViewport, deleteRoomOpening, handlePositions,
-  hitTestPlan, moveRoomOpening, moveRoomRect, openingSegment, pixelToPlan, pixelsToMetres, placeOpeningAt, planToPixel,
-  pointInRoom, projectPointToWall, rectFromDrag, resizeRoomRect, rotateRoom90, round2, wallLength,
+  DEFAULT_OPENING_WIDTH, OPENING_WIDTH_STEP, RESIZE_HANDLES, addRoomOpening, createPlanViewport, deleteRoomOpening, handlePositions,
+  findOverlappingOpenings, hitTestPlan, moveRoomOpening, moveRoomRect, openingSegment, pixelToPlan, pixelsToMetres, placeOpeningAt, planToPixel,
+  pointInRoom, projectPointToWall, rectFromDrag, resizeRoomOpening, resizeRoomRect, rotateRoom90, round2, wallLength,
   type EditResult, type PlanPoint, type PlanRect, type PlanViewport, type ResizeHandle, type RotateDirection,
   type SnapGuide, type SnapOptions,
 } from "../model/floorplan2d.js";
@@ -61,13 +62,17 @@ export interface FloorPlan2DProps {
   stale?: boolean;
   /** Go back to the current model (called before an edit when `stale`). */
   onShowLatest?(): void;
+  /** The starter template the building began as, or null (an imported replay). */
+  templateId?: SandboxTemplateId | null;
+  /** Replace the building with a starter template. Without it the template picker is not shown. */
+  onSelectTemplate?(id: SandboxTemplateId): void;
 }
 
 type Drag =
   | { kind: "move"; pointerId: number; roomId: string; start: PlanPoint; origin: PlanRect; preview: EditResult | null }
   | { kind: "resize"; pointerId: number; roomId: string; handle: ResizeHandle; origin: PlanRect; preview: EditResult | null }
   | { kind: "draw"; pointerId: number; start: PlanPoint; preview: EditResult | null }
-  | { kind: "opening"; pointerId: number; roomId: string; openingId: string; preview: Opening[] | null }
+  | { kind: "opening"; pointerId: number; roomId: string; openingId: string; downX: number; downY: number; preview: Opening[] | null }
   | { kind: "place"; pointerId: number; openingKind: "door" | "window"; preview: PlacePreview | null }
   | { kind: "pan"; pointerId: number; startPx: number; startPy: number; panX: number; panY: number };
 
@@ -79,6 +84,8 @@ interface Finger { px: number; py: number; downPx: number; downPy: number; moved
 
 const css = (c: readonly number[]) => `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(" ")})`;
 const fmt = (n: number) => String(round2(n));
+/** A door/window width for the toolbar: one decimal ("2.0"), or two when the width needs them ("1.25"). */
+const fmtWidth = (n: number) => (Math.abs(n * 10 - Math.round(n * 10)) < 1e-6 ? n.toFixed(1) : fmt(n));
 
 /** The viewport the plan is drawn with; exported so tests can turn plan metres into pointer pixels. */
 export function planViewportFor(
@@ -146,7 +153,12 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   }, [moreOpen]);
   const [view, setView] = useState({ zoom: 1, panX: 0, panY: 0 });
   const [size, setSize] = useState<{ width: number; height: number }>(PLAN_FALLBACK_SIZE);
-  const [selectedOpening, setSelectedOpening] = useState<string | null>(null);
+  // Opening ids repeat from room to room ("s-door"), so the selected door/window is remembered together with its room.
+  const [openingSel, setOpeningSel] = useState<{ roomId: string; id: string } | null>(null);
+  const setSelectedOpening = useCallback((id: string | null, roomId?: string) => setOpeningSel(id === null || roomId === undefined ? null : { roomId, id }), []);
+  const selectedOpening = openingSel && openingSel.roomId === p.selectedRoomId ? openingSel.id : null;
+  // Another room got selected (in 3D, in the side panel, by a reset): its door of the same id is not the one that was picked.
+  useEffect(() => { setOpeningSel((s) => (s && s.roomId !== p.selectedRoomId ? null : s)); }, [p.selectedRoomId]);
   const [notice, setNotice] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -175,7 +187,10 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   const selectedRoom = rooms.find((r) => r.id === p.selectedRoomId) ?? null;
   // A selected door/window only makes sense while its room is selected and still has it.
   const openingId = selectedRoom?.openings?.some((o) => o.id === selectedOpening) ? selectedOpening : null;
+  const activeOpening = openingId ? selectedRoom?.openings?.find((o) => o.id === openingId) ?? null : null;
   useEffect(() => { setDrag(null); }, [floorLevel, building?.id, setDrag]);
+  // Another building (a template switch, or undoing one): fit it to the canvas and forget the selected door/window.
+  useEffect(() => { setView({ zoom: 1, panX: 0, panY: 0 }); setSelectedOpening(null); }, [building?.id, setSelectedOpening]);
   // The model changed under a drag in progress (undo by keyboard, an edit in the side panel): drop the drag.
   useEffect(() => { if (dragRef.current) setDrag(null); }, [building, setDrag]);
   // A new refusal from the model replaces whatever the hint line was saying.
@@ -225,6 +240,26 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     }
   };
 
+  /** The selected door/window made `delta` metres wider, or null when that changes nothing or there is no free wall left for it. */
+  const resizedOpenings = (delta: number): Opening[] | null => {
+    if (!selectedRoom || !activeOpening) return null;
+    const list = resizeRoomOpening(selectedRoom, activeOpening.id, round2(activeOpening.width + delta));
+    const next = list.find((o) => o.id === activeOpening.id);
+    // The limits can move the width the other way (a door as wide as its wall, or one narrower than the minimum): then the button does nothing.
+    if (!next || (next.width - activeOpening.width) * delta < 1e-9) return null;
+    if (delta < 0 || findOverlappingOpenings(list, next, next.id).length === 0) return list;
+    // A neighbour is in the way on that side: grow towards the other side instead, if the wall is free there.
+    const shifted = moveRoomOpening({ ...selectedRoom, openings: list }, next.id, { offset: next.offset - (next.width - activeOpening.width) });
+    const moved = shifted.find((o) => o.id === next.id);
+    return moved && findOverlappingOpenings(shifted, moved, moved.id).length === 0 ? shifted : null;
+  };
+  const narrowerOpenings = resizedOpenings(-OPENING_WIDTH_STEP);
+  const widerOpenings = resizedOpenings(OPENING_WIDTH_STEP);
+  const applyOpenings = (openings: Opening[] | null) => {
+    if (!selectedRoom || !openings || staleGuard()) return;
+    p.onUpdateRoom(floorLevel, selectedRoom.id, { openings });
+  };
+
   const rotate = (direction: RotateDirection) => {
     if (!selectedRoom || staleGuard()) return;
     const r = rotateRoom90(selectedRoom, direction, snap !== 0 ? { grid: snap } : {});
@@ -232,6 +267,14 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
       x: r.x, y: r.y, width: r.width, depth: r.depth,
       ...(r.openings !== undefined ? { openings: r.openings } : {}),
     });
+  };
+
+  /** Download the floor on screen as an SVG drawing sheet, in the language on screen. */
+  const exportBlueprint = () => {
+    if (!building || !floor) return;
+    triggerBrowserDownload(buildBlueprintPayload(building, floor.level, blueprintLabels(t)));
+    setMoreOpen(false);
+    moreToggleRef.current?.focus();
   };
 
   const zoomBy = (factor: number) => setView((v) => {
@@ -265,7 +308,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const openings = addRoomOpening(target, { kind, wall: spot.wall, offset: spot.offset, width });
     p.onUpdateRoom(floorLevel, target.id, { openings });
     p.onSelectRoom(target.id);
-    setSelectedOpening(openings[openings.length - 1]?.id ?? null);
+    setSelectedOpening(openings[openings.length - 1]?.id ?? null, target.id);
   };
 
   // ---------------------------------------------------------------- pointer
@@ -311,13 +354,13 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     // A door in the middle of a wall sits under that wall's resize handle. The handle wins, except for
     // the opening that is already selected (tap the handle once to select the opening under it).
     if (hit.kind === "handle" && openingId && openingUnder(at)?.openingId === openingId) {
-      setDrag({ kind: "opening", pointerId, roomId: room.id, openingId, preview: null });
+      setDrag({ kind: "opening", pointerId, roomId: room.id, openingId, downX: e.clientX, downY: e.clientY, preview: null });
     } else if (hit.kind === "handle") {
       setDrag({ kind: "resize", pointerId, roomId: room.id, handle: hit.handle, origin, preview: null });
     } else if (hit.kind === "opening") {
       if (room.id !== p.selectedRoomId) p.onSelectRoom(room.id);
-      setSelectedOpening(hit.openingId);
-      setDrag({ kind: "opening", pointerId, roomId: room.id, openingId: hit.openingId, preview: null });
+      setSelectedOpening(hit.openingId, room.id);
+      setDrag({ kind: "opening", pointerId, roomId: room.id, openingId: hit.openingId, downX: e.clientX, downY: e.clientY, preview: null });
     } else {
       if (room.id !== p.selectedRoomId) p.onSelectRoom(room.id);
       setSelectedOpening(null);
@@ -350,6 +393,9 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
         const room = rooms.find((r) => r.id === d.roomId);
         const o = room?.openings?.find((x) => x.id === d.openingId);
         if (!room || !o) return;
+        // A tap only selects. Measured on the screen, not on the canvas: selecting a door can add a toolbar
+        // row and shift the canvas under a finger that has not moved.
+        if (!d.preview && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < TAP_SLOP_PX) return;
         // Stays on its own wall: the pointer only slides it along.
         const spot = placeOpeningAt(room, at, o.width, { wall: o.wall, avoidOverlap: true, ignoreId: o.id, ...(snap !== 0 ? { grid: snap } : {}) });
         if (spot.overlaps) return;
@@ -386,7 +432,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
         } else {
           // A tap on a handle that changed nothing: select the opening under it, if there is one.
           const under = openingUnder(toPlan(e));
-          if (under) setSelectedOpening(under.openingId);
+          if (under) setSelectedOpening(under.openingId, d.roomId);
         }
         return;
       }
@@ -463,7 +509,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
     const active = selectedRoom?.id === r.id && openingId === o.id;
     const cls = `plan-opening plan-${o.kind}${invalid ? " is-error" : ""}${active ? " is-selected" : ""}`;
     return (
-      <g key={o.id} className={cls} {...(bare ? {} : { "data-testid": `plan-opening-${r.id}-${o.id}`, "data-kind": o.kind, "data-wall": o.wall, "data-offset": o.offset })}>
+      <g key={o.id} className={cls} {...(bare ? {} : { "data-testid": `plan-opening-${r.id}-${o.id}`, "data-kind": o.kind, "data-wall": o.wall, "data-offset": o.offset, "data-width": o.width })}>
         <line className="plan-opening-gap" x1={a.px} y1={a.py} x2={b.px} y2={b.py} />
         {o.kind === "door" ? (
           <>
@@ -630,6 +676,14 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
             </label>
             <button type="button" className="plan-continuous" aria-pressed={continuousDraw} onClick={() => setContinuousDraw((c) => !c)} title={t.planDrawContinuousTitle} data-testid="plan-draw-continuous">{t.planDrawContinuous}</button>
           </div>
+        ) : activeOpening ? (
+          <div className="plan-context plan-opening-context" role="group" aria-label={t.planOpeningContextAria} data-testid="plan-opening-context" data-opening-kind={activeOpening.kind}>
+            <span className="plan-opening-label" data-testid="plan-opening-label">{activeOpening.kind === "door" ? t.planOpeningDoor : t.planOpeningWindow} {fmtWidth(activeOpening.width)}m</span>
+            <button type="button" className="plan-step" onClick={() => applyOpenings(narrowerOpenings)} disabled={!narrowerOpenings} aria-label={t.planOpeningNarrow} title={t.planOpeningNarrow} data-testid="plan-opening-narrow">−</button>
+            <button type="button" className="plan-step" onClick={() => applyOpenings(widerOpenings)} disabled={!widerOpenings} aria-label={t.planOpeningWiden} title={t.planOpeningWiden} data-testid="plan-opening-widen">+</button>
+            <button type="button" className="plan-danger" onClick={deleteSelection} aria-label={activeOpening.kind === "door" ? t.planDeleteDoorAria : t.planDeleteWindowAria} title={activeOpening.kind === "door" ? t.planDeleteDoorAria : t.planDeleteWindowAria} data-testid="plan-delete-opening">{activeOpening.kind === "door" ? t.planDeleteDoor : t.planDeleteWindow}</button>
+            <button type="button" className="plan-step" onClick={() => setSelectedOpening(null)} aria-label={t.planOpeningDone} title={t.planOpeningDone} data-testid="plan-opening-done">×</button>
+          </div>
         ) : (
           <div className="plan-context">
             <button type="button" onClick={() => rotate("cw")} disabled={!selectedRoom} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="plan-rotate-cw">↻<span className="plan-wide">{t.planRotateShort}</span><span className="plan-narrow">90°</span></button>
@@ -640,6 +694,16 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
 
       {moreOpen && (
         <div className="plan-more" id={moreId} ref={moreMenuRef} role="group" aria-label={t.planMoreAria} data-testid="plan-more-menu">
+          {p.onSelectTemplate && (
+            <label className="plan-more-field plan-template-field">
+              <span>{t.planTemplateLabel}</span>
+              <select aria-label={t.planTemplateAria} title={t.planTemplateAria} value={p.templateId ?? ""} data-testid="plan-template-select"
+                onChange={(e) => { if (isSandboxTemplateId(e.target.value)) { p.onSelectTemplate?.(e.target.value); setMoreOpen(false); moreToggleRef.current?.focus(); } }}>
+                {!p.templateId && <option value="" disabled>{t.templateCustom}</option>}
+                {SANDBOX_TEMPLATES.map((x) => <option key={x.id} value={x.id}>{t.templateNames[x.id]}</option>)}
+              </select>
+            </label>
+          )}
           <button type="button" onClick={() => rotate("ccw")} disabled={!selectedRoom} aria-label={t.planRotateCcw} title={t.planRotateCcw} data-testid="plan-rotate-ccw">↺ {t.planRotateCcwShort}</button>
           <label className="plan-more-field">
             <span>{t.planSnapLabel}</span>
@@ -654,6 +718,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
           <button type="button" onClick={() => zoomBy(1.25)} disabled={view.zoom >= MAX_ZOOM} aria-label={t.planZoomIn} title={t.planZoomIn} data-testid="plan-zoom-in">{t.planZoomInLabel}</button>
           <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} data-testid="plan-fit">{t.planFit}</button>
           <button type="button" onClick={p.onAddFloor} disabled={!building} data-testid="plan-add-floor">{t.planAddFloor}</button>
+          <button type="button" onClick={exportBlueprint} disabled={!building || !floor} title={t.exportSvgTitle} data-testid="plan-export-svg">{t.planExportSvg}</button>
           <p className="plan-snap-help" data-testid="plan-snap-help">{t.planSnapHelp}</p>
         </div>
       )}

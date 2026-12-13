@@ -661,6 +661,19 @@ ul, ol { list-style: none; }
 .plan-draw-context select { min-height: 28px; }
 .plan-type-swatch { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(43, 42, 39, 0.55); box-sizing: border-box; }
 .plan-subbar .plan-draw-context .plan-continuous { min-height: 28px; border-radius: 999px; padding: 1px 8px; font-size: 0.7rem; }
+/* Phase 2.8: a selected door or window gets its own block, like the room type does in draw mode. */
+.plan-opening-context { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; padding: 1px 3px 1px 8px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.plan-opening-label { font-size: 0.74rem; font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-subbar .plan-opening-context button { min-height: 28px; white-space: nowrap; }
+.plan-subbar .plan-opening-context .plan-step { min-width: 28px; padding: 1px 6px; font-weight: 600; }
+/* A phone has no room for the "back to the room" button: a tap on the room or the canvas does the same. */
+@media (max-width: 767px) {
+  .plan-opening-context .plan-opening-done { display: none; }
+  .plan-opening-context { padding-left: 6px; gap: 3px; }
+}
+.plan-template-field select { max-width: 190px; }
+.studio-template { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 0.74rem; color: var(--ink-2); }
+.studio-template select { min-width: 0; max-width: 170px; }
 .plan-continuous::before { content: "○ "; }
 .plan-subbar .plan-draw-context .plan-continuous[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .plan-continuous[aria-pressed="true"]::before { content: "● "; }
@@ -749,3 +762,32 @@ ul, ol { list-style: none; }
 
 /* X-ray toggle (free build): one more button beside the style switch; the grid note makes room for it. */
 .viewport:has(.xray-switch) .grid-scale { max-width: calc(100% - 215px); }
+
+/* ---- Sunlight study (Phase 2.9): a small toggle beside the style switch and a slider card above it. */
+.sun-switch button.is-sun-on:not([aria-pressed="true"]) { color: #b26a00; box-shadow: inset 0 0 0 1px rgba(214, 150, 40, 0.65); }
+.viewport:has(.sun-switch) .grid-scale { max-width: calc(100% - 228px); }
+.viewport:has(.sun-switch):has(.xray-switch) .grid-scale { max-width: calc(100% - 283px); }
+.sun-panel {
+  position: absolute; right: calc(10px + env(safe-area-inset-right)); bottom: 46px; z-index: 6;
+  box-sizing: border-box; width: 236px; max-width: calc(100% - 16px); padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 5px;
+  border-radius: 10px; border: 1px solid var(--line); background: rgba(251, 250, 247, 0.96);
+  box-shadow: 0 4px 14px rgba(43, 42, 39, 0.14);
+}
+.sun-panel-head, .sun-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.sun-panel-title { font-size: 0.74rem; font-weight: 700; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sun-time { font-size: 0.86rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sun-slider { width: 100%; min-width: 0; margin: 0; height: 26px; accent-color: #e09a1f; touch-action: pan-y; }
+.sun-scale { font-size: 0.66rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sun-reset {
+  flex: 0 0 auto; min-height: 26px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink-2); font-size: 0.7rem; font-weight: 600; white-space: nowrap;
+}
+.sun-reset:disabled { opacity: 0.45; }
+@media (max-width: 559px) {
+  .sun-word { display: none; }
+  .sun-panel { right: calc(6px + env(safe-area-inset-right)); }
+  .viewport:has(.sun-switch) .grid-scale { max-width: calc(100% - 190px); }
+  .viewport:has(.sun-switch):has(.xray-switch) .grid-scale { max-width: calc(100% - 245px); }
+  .viewport:has(.sun-switch):has(.cutscene-replay-btn) .grid-scale { max-width: calc(100% - 240px); }
+}

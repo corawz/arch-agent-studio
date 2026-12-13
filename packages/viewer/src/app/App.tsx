@@ -2,14 +2,19 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerE
 import { ModelingSession, type Building, type RoomPatch, type StepResult, type ValidationIssue } from "@arch-agent-studio/core";
 import { I18nProvider, useI18n } from "../i18n/context.js";
 import { LOCALES, localizeReplayError } from "../i18n/messages.js";
+import { localizeBuildingName } from "../i18n/localizeModel.js";
 import { buildSceneModel, focusForIssue, type FloorFilter } from "../model/sceneModel.js";
 import { frameAt, type TraceStep } from "../model/steps.js";
 import type { LiveDeps } from "../model/liveClient.js";
 import {
   addSandboxRoom,
   autoRepairLayout,
+  DEFAULT_TEMPLATE_ID,
   createPresetSession,
   createSessionFromBuilding,
+  createTemplateSession,
+  templateIdOf,
+  type SandboxTemplateId,
   deleteSandboxRoom,
   triggerViolation,
   updateSandboxRoom,
@@ -252,6 +257,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
       session = createSessionFromBuilding(snapshot);
     }
     sandboxSessionRef.current = session;
+    // Across a template switch the room ids mean other rooms ("living" exists in two templates).
+    if (snapshot.id !== current.present.snapshot.id) { setSelectedKey(null); setFloorFilter("all"); setEditFloorPref(null); }
     setHistory(next);
     setRebuildSteps(session.trace.length);
     setCodeBaseline(session.trace.length);
@@ -336,13 +343,37 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
     startSandbox(createSessionFromBuilding(replayFinalBuilding));
   }, [replayFinalBuilding, startSandbox]);
 
+  /** Start the current template over (the café when the building is not a template). A new starting point: no undo. */
   const handleResetPreset = useCallback(() => {
+    const current = templateIdOf(sandboxSessionRef.current?.building) ?? DEFAULT_TEMPLATE_ID;
     setLastRepair(null);
     setLastActionError(null);
     setSelectedKey(null);
     setFloorFilter("all");
-    startSandbox(createPresetSession());
+    setEditFloorPref(null);
+    startSandbox(createTemplateSession(current));
   }, [startSandbox]);
+
+  /**
+   * Replace the building with a starter template. Unlike a reset this is one more entry in the history,
+   * so Undo brings the previous building back. The new session's trace is the template being built,
+   * not edits of the user (D-012): it is marked as rebuild steps and as the code panel's baseline.
+   */
+  const handleSelectTemplate = useCallback((id: SandboxTemplateId) => {
+    const session = createTemplateSession(id);
+    const b = session.building;
+    if (!b) return;
+    sandboxSessionRef.current = session;
+    setHistory(historyRef.current ? pushHistory(historyRef.current, b) : createHistory(b));
+    setRebuildSteps(session.trace.length);
+    setCodeBaseline(session.trace.length);
+    setLastRepair(null);
+    setLastActionError(null);
+    setSelectedKey(null);
+    setFloorFilter("all");
+    setEditFloorPref(null);
+    showSandboxTrace(session);
+  }, [setHistory, showSandboxTrace]);
 
   const handleAddRoom = useCallback((input: SandboxRoomInput): StepResult => {
     const s = ensureSandboxSession();
@@ -404,6 +435,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const sandboxStale = index < steps.length - 1;
   // The code panel always describes the current model, also while an earlier step is on screen.
   const sandboxLatest = useMemo(() => (sandboxActive ? frameAt(sandboxSteps, sandboxSteps.length - 1) : null), [sandboxActive, sandboxSteps]);
+  // Told by the building's name, so it follows undo and redo across a template switch.
+  const sandboxTemplateId = templateIdOf(sandboxLatest?.scene);
   const codeUserSteps = useMemo(() => sandboxSteps.slice(codeBaseline), [sandboxSteps, codeBaseline]);
 
   // Beginner guide (Phase 2.5): in memory only, so a reload starts it again and nothing is stored.
@@ -547,7 +580,9 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
   const localizedCase = replay.currentId ? t.replayTitle(replay.currentId, "") : "";
   const title =
     effectiveWorkspace === "sandbox"
-      ? (locale !== "en" && frame.scene?.name === "Corner Café Sandbox" ? t.sandboxTitle : frame.scene?.name ?? t.sandboxTitle)
+      ? (locale !== "en" && frame.scene?.name === "Corner Café Sandbox"
+        ? t.sandboxTitle
+        : frame.scene ? localizeBuildingName(frame.scene, t) : t.sandboxTitle)
       : locale !== "en" && mode === "replay" && localizedCase
         ? localizedCase
         : frame.scene?.name ?? (mode === "replay" ? replay.meta?.title ?? t.replayPickerLabel : t.appTitle);
@@ -674,6 +709,8 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
           // Stays mounted while 3D alone is shown, so the tool, snap step and zoom survive a look at the model.
           <div className="stage-pane-2d" hidden={stageView === "3d"}>
           <FloorPlan2D
+            templateId={sandboxTemplateId}
+            onSelectTemplate={handleSelectTemplate}
             building={frame.scene}
             validation={frame.validation}
             floorLevel={editFloor}
@@ -761,12 +798,15 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
           {mode === "replay" && effectiveWorkspace === "sandbox" && (
             <SandboxPanel
               building={frame.scene}
+              floorLevel={editFloor}
               errorCount={frame.validation.errorCount}
               selectedRoom={selected}
               canImportReplay={!!replayFinalBuilding}
               lastRepair={lastRepair}
               lastActionError={lastActionError}
               onImportReplay={handleImportReplay}
+              templateId={sandboxTemplateId}
+              onSelectTemplate={handleSelectTemplate}
               onResetPreset={handleResetPreset}
               onAddRoom={handleAddRoom}
               onUpdateRoom={handleUpdateRoom}

@@ -7,6 +7,7 @@ import { describeEditSize, type RoomGeometryPatch } from "../model/edit3d.js";
 import type { PlanRect, RotateDirection } from "../model/floorplan2d.js";
 import type { GoldRevealMode } from "../three/goldReveal.js";
 import { getShowcaseCutscene } from "../three/cutscenes.js";
+import { DEFAULT_SUN_SLIDER_HOUR, SUN_HOUR_MAX, SUN_HOUR_MIN, SUN_HOUR_STEP, formatSunHour } from "../model/sunlight.js";
 
 export interface ViewHandle {
   resetCamera(): void;
@@ -25,6 +26,8 @@ export interface ViewLike extends ViewHandle {
   setEditMode?(options: EditModeOptions): void;
   /** Optional: see-through walls with the roof off, so the rooms inside stay visible (free build). */
   setTransparentWalls?(enabled: boolean): void;
+  /** Optional: sunlight study. An hour (7..18) moves the sun; null restores the default lighting. */
+  setSunHour?(hour: number | null): void;
   dispose(): void;
 }
 
@@ -99,6 +102,10 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   // 3D drag editing is a deliberate switch, off by default: an orbiting drag can never move a room by accident.
   const [dragEdit, setDragEdit] = useState(false);
   const [editPreview, setEditPreview] = useState<PlanRect | null>(null);
+  // Sunlight study: off (null) until the panel is opened, in memory only. Closing the panel keeps the hour.
+  const [sunOpen, setSunOpen] = useState(false);
+  const [sunHour, setSunHour] = useState<number | null>(null);
+  const sunSliderRef = useRef<HTMLInputElement>(null);
 
   // Genshin-style pre-rendered cutscene state
   const cutscene = getShowcaseCutscene(activeCaseId);
@@ -117,8 +124,8 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   const editRoom = edit && model ? model.rooms.find((r) => r.key === selectedKey && !r.degenerate) ?? null : null;
   const editOn = !!edit && dragEdit && !edit.stale;
   const editGrid = edit?.grid;
-  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls });
-  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls };
+  const latest = useRef({ model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls, sunHour });
+  latest.current = { model, selectedKey, styleMode, canvasAria: t.canvasAria, onPick, cutsceneActive, edit, editOn, editGrid, transparentWalls, sunHour };
 
   const clearCutsceneTimers = useCallback(() => {
     if (fadeTimer.current !== null) {
@@ -258,6 +265,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
         }
         v.setStyle?.(latest.current.styleMode);
         if (latest.current.transparentWalls) v.setTransparentWalls?.(true);
+        if (latest.current.sunHour !== null) v.setSunHour?.(latest.current.sunHour);
         v.setAriaLabel?.(latest.current.canvasAria);
         v.setModel(latest.current.model, latest.current.selectedKey);
         if (latest.current.editOn) v.setEditMode?.({ enabled: true, ...(latest.current.editGrid !== undefined ? { grid: latest.current.editGrid } : {}) });
@@ -277,6 +285,7 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
   useEffect(() => { view.current?.setStyle?.(styleMode); }, [styleMode]);
   useEffect(() => { view.current?.setTransparentWalls?.(transparentWalls); }, [transparentWalls]);
   useEffect(() => { view.current?.setAriaLabel?.(t.canvasAria); }, [t.canvasAria]);
+  useEffect(() => { view.current?.setSunHour?.(sunHour); }, [sunHour]);
   useEffect(() => {
     view.current?.setEditMode?.({ enabled: editOn, ...(editGrid !== undefined ? { grid: editGrid } : {}) });
     if (!editOn) setEditPreview(null);
@@ -376,6 +385,32 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
         </div>
       )}
 
+      {!failed && model && sunOpen && !cutsceneActive && (
+        <div className="sun-panel" role="group" aria-label={t.sunPanelAria} data-testid="sun-panel">
+          <div className="sun-panel-head">
+            <span className="sun-panel-title">{t.sunPanelTitle}</span>
+            <output className="sun-time" aria-live="off" data-testid="sun-time">{sunHour === null ? t.sunDefault : formatSunHour(sunHour)}</output>
+          </div>
+          <input
+            ref={sunSliderRef}
+            type="range"
+            className="sun-slider"
+            min={SUN_HOUR_MIN}
+            max={SUN_HOUR_MAX}
+            step={SUN_HOUR_STEP}
+            value={sunHour ?? DEFAULT_SUN_SLIDER_HOUR}
+            onChange={(e) => { const h = Number(e.target.value); if (Number.isFinite(h)) setSunHour(h); }}
+            aria-label={t.sunSliderAria}
+            aria-valuetext={sunHour === null ? t.sunDefault : formatSunHour(sunHour)}
+            data-testid="sun-slider"
+          />
+          <div className="sun-panel-foot">
+            <span className="sun-scale" aria-hidden="true">{t.sunEast} · {formatSunHour(SUN_HOUR_MIN)} – {formatSunHour(SUN_HOUR_MAX)} · {t.sunWest}</span>
+            <button type="button" className="sun-reset" onClick={() => { setSunHour(null); sunSliderRef.current?.focus(); /* the button disables itself: keep keyboard focus in the panel */ }} disabled={sunHour === null} title={t.sunResetTitle} data-testid="sun-reset">{t.sunReset}</button>
+          </div>
+        </div>
+      )}
+
       {!failed && (
         <div className="viewport-controls">
           {showCutsceneReplay && (
@@ -404,6 +439,26 @@ export const Viewport = forwardRef<ViewHandle, Props>(function Viewport(
             <button type="button" aria-pressed={styleMode === "studio"} onClick={() => onStyleMode("studio")}>{t.styleStudio}</button>
             <button type="button" aria-pressed={styleMode === "blocks"} onClick={() => onStyleMode("blocks")}>{t.styleBlocks}</button>
           </div>
+          {model && !cutsceneActive && (
+            <div className="style-switch sun-switch">
+              <button
+                type="button"
+                aria-pressed={sunOpen}
+                className={sunHour !== null ? "is-sun-on" : undefined}
+                onClick={() => {
+                  // Opening the panel starts the study at mid-morning; an hour already chosen is kept.
+                  if (!sunOpen && sunHour === null) setSunHour(DEFAULT_SUN_SLIDER_HOUR);
+                  setSunOpen((o) => !o);
+                }}
+                aria-label={sunHour === null ? t.sunToggleTitle : `${t.sunToggleTitle} (${formatSunHour(sunHour)})`}
+                title={t.sunToggleTitle}
+                data-testid="sun-toggle"
+                data-sun={sunHour === null ? "default" : formatSunHour(sunHour)}
+              >
+                <span aria-hidden="true">☀</span><span className="sun-word"> {t.sunLabel}</span>
+              </button>
+            </div>
+          )}
           {onTransparentWalls && (
             <div className="style-switch xray-switch" role="group" aria-label={t.xrayTitle}>
               <button type="button" aria-pressed={transparentWalls} onClick={() => onTransparentWalls(!transparentWalls)} title={t.xrayTitle} data-testid="xray-toggle">{t.xrayLabel}</button>

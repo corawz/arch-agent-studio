@@ -15,6 +15,7 @@ import {
   previewEdit3d, rayToPlan, rectOf, snapOptionsFor, type Edit3dDrag, type RoomGeometryPatch,
 } from "../model/edit3d.js";
 import type { PlanPoint, PlanRect as EditRect } from "../model/floorplan2d.js";
+import { computeSunState } from "../model/sunlight.js";
 import {
   applySeedsToUniforms,
   computeRevealSeeds,
@@ -543,6 +544,8 @@ export class SceneView {
   private selectedKey: string | null = null;
   private hoveredKey: string | null = null;
   private dirty = true;
+  /** Sunlight study hour, or null for the default lighting. */
+  private sunHour: number | null = null;
   private lastPulse = 0;
   private raf = 0;
   private disposed = false;
@@ -946,6 +949,8 @@ export class SceneView {
       this.renderer.toneMappingExposure = 1;
       this.scene.fog = null;
     }
+    // A chosen sunlight hour outlives a style switch: put its colour and strength back on top.
+    if (this.sunHour !== null && this.model) this.applySunLighting(this.model);
   }
 
   private sharedGeometry(g: THREE.BufferGeometry): boolean {
@@ -3481,10 +3486,41 @@ export class SceneView {
     if (box.error) this.pulsing.push({ fill, halo });
   }
 
+  /**
+   * Sunlight study (Phase 2.9). `null` (the default) leaves the lighting exactly as the render style set it;
+   * an hour moves, tints and dims the sun for that time of day. The choice survives model changes.
+   */
+  setSunHour(hour: number | null): void {
+    const next = hour === null || !Number.isFinite(hour) ? null : hour;
+    if (next === this.sunHour) return;
+    this.sunHour = next;
+    // Back to the style's own colours and strengths first; an hour then overrides them (see applyEnvironment).
+    this.applyEnvironment();
+    if (this.model) this.applySunLighting(this.model);
+    // Shadows are rendered on demand (autoUpdate is off), so a moved sun must ask for a new shadow map.
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
+
+  /** Put the sun where it belongs for this model: the fixed default direction, or the chosen hour's. */
+  private applySunLighting(model: SceneModel): void {
+    const c = new THREE.Vector3(...model.center);
+    const reach = model.radius * 2.1;
+    if (this.sunHour === null) {
+      this.sun.position.copy(c).add(new THREE.Vector3(-0.62, 1.28, 0.78).multiplyScalar(reach));
+      return;
+    }
+    const state = computeSunState(this.sunHour);
+    this.sun.position.copy(c).add(new THREE.Vector3(...state.dir).multiplyScalar(reach));
+    this.sun.color.setHex(state.sunColor);
+    this.sun.intensity = state.sunIntensity;
+    this.hemi.intensity = state.hemiIntensity;
+  }
+
   private placeLights(model: SceneModel): void {
     const c = new THREE.Vector3(...model.center);
     const r = model.radius;
-    this.sun.position.copy(c).add(new THREE.Vector3(-0.62, 1.28, 0.78).multiplyScalar(r * 2.1));
+    this.applySunLighting(model);
     this.sun.target.position.copy(c);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -r * 1.8;

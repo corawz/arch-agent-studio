@@ -208,8 +208,8 @@ describe("WP2: 2D floor plan in the sandbox", () => {
     const win = screen.getByTestId("plan-opening-f1-wc-window-1");
     expect([win.getAttribute("data-kind"), win.getAttribute("data-wall")]).toEqual(["window", "east"]);
 
-    // The window just placed is selected: Delete removes it and keeps the room.
-    fireEvent.click(screen.getByTestId("plan-delete"));
+    // The window just placed is selected: its own delete button removes it and keeps the room (Phase 2.8).
+    fireEvent.click(screen.getByTestId("plan-delete-opening"));
     expect(screen.queryByTestId("plan-opening-f1-wc-window-1")).toBeNull();
     expect(room3d("f1-wc")).toBeTruthy();
 

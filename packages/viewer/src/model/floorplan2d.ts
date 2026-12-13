@@ -633,3 +633,36 @@ export function deleteRoomOpening(room: OpeningRoom, openingId: string): Opening
   list.splice(indexOrThrow(list, openingId), 1);
   return list;
 }
+
+/** The narrowest a door or window can be made with the width buttons. */
+export const OPENING_MIN_WIDTH = 0.6;
+/** How much one press of the narrower / wider button changes the width. */
+export const OPENING_WIDTH_STEP = 0.2;
+/** A resized opening leaves at least this much wall beside it. */
+export const OPENING_WALL_MARGIN = 0.1;
+
+/**
+ * The widths the width buttons allow for an opening on a wall of this length: from OPENING_MIN_WIDTH
+ * up to the wall less a small margin. On a wall too short for that, the only width allowed is what fits.
+ */
+export function openingWidthLimits(wallLen: number): { min: number; max: number } {
+  const max = Math.max(0.1, floor2(wallLen - OPENING_WALL_MARGIN));
+  return { min: Math.min(OPENING_MIN_WIDTH, max), max };
+}
+
+/**
+ * Set the width of a door or window (Phase 2.8). The width is kept within `openingWidthLimits`, and
+ * when the wider opening would run past the end of its wall, it slides back along the wall so it never
+ * leaves it. An unknown id changes nothing. Always returns a new list.
+ */
+export function resizeRoomOpening(room: OpeningRoom, openingId: string, newWidth: number): Opening[] {
+  const list = copyOpenings(room);
+  const i = list.findIndex((o) => o.id === openingId);
+  if (i < 0 || !Number.isFinite(newWidth)) return list;
+  const o = list[i]!;
+  const wallLen = wallLength(room, o.wall);
+  const { min, max } = openingWidthLimits(wallLen);
+  const width = round2(clamp(newWidth, min, max));
+  list[i] = { ...o, width, offset: clampOpeningOffset(wallLen, width, o.offset) };
+  return list;
+}

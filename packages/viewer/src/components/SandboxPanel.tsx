@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ROOM_TYPES, type Building, type RoomPatch, type RoomType } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
-import { localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
+import { blueprintLabels, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
+import { buildBlueprintPayload } from "../model/blueprintExport.js";
 import type { RoomBox } from "../model/sceneModel.js";
+import { SANDBOX_TEMPLATES, isSandboxTemplateId, type SandboxTemplateId } from "../model/sandbox.js";
 import {
   buildExportPayload,
   triggerBrowserDownload,
@@ -13,12 +15,19 @@ import {
 
 export interface SandboxPanelProps {
   building: Building | null;
+  /** The floor on the 2D plan: the one the blueprint export draws. */
+  floorLevel: number;
   errorCount: number;
   selectedRoom: RoomBox | null;
   canImportReplay: boolean;
   lastRepair: AutoRepairResult | null;
   lastActionError: string | null;
   onImportReplay(): void;
+  /** The starter template the building began as, or null (an imported replay). */
+  templateId: SandboxTemplateId | null;
+  /** Replace the building with a starter template (undoable). */
+  onSelectTemplate(id: SandboxTemplateId): void;
+  /** Start the current template over (the café when the building is not a template). */
   onResetPreset(): void;
   onAddRoom(input: SandboxRoomInput): void;
   onUpdateRoom(floorLevel: number, id: string, patch: RoomPatch): void;
@@ -71,6 +80,11 @@ export function SandboxPanel(p: SandboxPanelProps) {
     triggerBrowserDownload(payload);
   };
 
+  const handleExportBlueprint = () => {
+    if (!p.building) return;
+    triggerBrowserDownload(buildBlueprintPayload(p.building, p.floorLevel, blueprintLabels(t)));
+  };
+
   const handleAddSubmit = (e: FormEvent) => {
     e.preventDefault();
     const x = Number(addX);
@@ -113,6 +127,14 @@ export function SandboxPanel(p: SandboxPanelProps) {
         <div className="studio-head">
           <h2>{t.sandboxTitle}</h2>
           <div className="studio-top-btns">
+            <label className="studio-template">
+              <span>{t.sandboxTemplateLabel}</span>
+              <select aria-label={t.planTemplateAria} title={t.planTemplateAria} value={p.templateId ?? ""} data-testid="sandbox-template-select"
+                onChange={(e) => { if (isSandboxTemplateId(e.target.value)) p.onSelectTemplate(e.target.value); }}>
+                {!p.templateId && <option value="" disabled>{t.templateCustom}</option>}
+                {SANDBOX_TEMPLATES.map((x) => <option key={x.id} value={x.id}>{t.templateNames[x.id]}</option>)}
+              </select>
+            </label>
             <button type="button" className="btn-sm" onClick={p.onImportReplay} disabled={!p.canImportReplay} data-testid="sandbox-import-btn">
               {t.sandboxImportReplay}
             </button>
@@ -239,6 +261,9 @@ export function SandboxPanel(p: SandboxPanelProps) {
             </button>
             <button type="button" className="btn-sm" onClick={() => handleExport("json")} disabled={!p.building} data-testid="export-json-btn">
               {t.exportJsonBtn}
+            </button>
+            <button type="button" className="btn-sm" onClick={handleExportBlueprint} disabled={!p.building} title={t.exportSvgTitle} data-testid="sandbox-export-svg">
+              {t.exportSvgBtn}
             </button>
           </div>
         </div>

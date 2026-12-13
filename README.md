@@ -13,9 +13,10 @@ repaired rooms back to neutral — on a phone or a desktop, live or as a static 
 > **Live interactive demo & static replay (zero backend, works on phone & desktop):**
 > https://arch.corazon.cat/
 >
-> Status: Phase 2 interactive release — live 2D floorplan auto-building, direct 3D drag editing,
-> and real-time code generation (`MCP JSON` / `TypeScript` / `AI Handoff`) alongside bundled
-> Claude Code replay recordings. See the [compatibility matrix](#harness-compatibility) for what
+> Status: Phase 2 interactive release (through Phase 2.9) — live 2D floorplan auto-building with
+> four starter templates, explicit door and window sizing, direct 3D drag editing with see-through
+> walls, and real-time code generation (`MCP JSON` / `TypeScript` / `AI Handoff`) in a 4-language
+> UI, alongside bundled Claude Code replay recordings. See the [compatibility matrix](#harness-compatibility) for what
 > has been live-verified so far.
 
 ## Why this architecture
@@ -109,15 +110,36 @@ with a half landing when the room is at least 2.2 m across, otherwise a single f
     highlight bar to toggle directly between the red violation frame and the repaired green frame.
   - **Free Build (Interactive Sandbox)**: runs `@arch-agent-studio/core` directly in the browser
     with no API key —
+    - **4 built-in starter templates**: *Corner café* (two storeys, the default), *Blank canvas*
+      (an empty 14 × 10 m plot), *Cozy studio flat* (10 × 8 m) and *Two-bedroom home* (14 × 10 m).
+      Pick one from the 2D toolbar's **More** panel or from the Build panel; switching is a single
+      undoable step, so **Undo** brings your previous building back. Every template passes the
+      geometry checks with no errors and no warnings, and its room names follow the UI language.
     - **2D Floorplan Auto-Building**: switch between `2D`, `Split`, and `3D` views (mobile: `2D | 3D`)
-      to draw rooms by marquee, drag/resize with 0.25 m grid & edge snapping, rotate ±90° with
-      openings preserved, place doors/windows on walls, and undo/redo (`Ctrl/Cmd+Z`) while the 3D
-      maquette updates live.
-    - **Direct 3D Drag & Live Codegen**: enable the opt-in **3D Drag Edit** toggle to drag, resize,
-      or rotate rooms directly in the 3D scene while a live **Code** panel streams deterministic
-      `MCP JSON`, `TypeScript`, or `AI Handoff` modeling code with latest-edit highlighting, copy,
-      and download — plus one-click violation injection, deterministic **Auto-Repair**, and standard
-      glTF 2.0 / JSON export.
+      to draw rooms by marquee, drag/resize, rotate ±90° with openings preserved, place doors and
+      windows on walls, and undo/redo (`Ctrl/Cmd+Z`) while the 3D maquette updates live. A two-row
+      toolbar keeps the everyday tools on screen without sideways scrolling, on phones too; the
+      rarely used ones sit in a **More** panel.
+    - **Auto-align**: edges snap to a 0.25 m, 0.5 m or 1 m grid and to neighbouring walls, or turn
+      it off to drag freely.
+    - **Explicit door & window sizing and deletion**: select a door or window to see its width,
+      make it wider or narrower in 0.2 m steps (it never leaves its wall or runs into its
+      neighbour), or delete just that opening while the room stays.
+    - **Touch loupe**: while a finger drags on the plan, a magnifier beside it shows the spot the
+      finger is covering, with the live size or position.
+    - **Direct 3D Drag & see-through walls**: enable the opt-in **3D Drag Edit** toggle to drag,
+      resize, or rotate rooms directly in the 3D scene. A separate see-through (X-ray) switch, on
+      by default in Free Build, draws walls translucent so the rooms inside stay visible.
+    - **Live Codegen with round-trip parity**: a **Code** panel streams deterministic `MCP JSON`,
+      `TypeScript`, or `AI Handoff` modeling code with latest-edit highlighting, copy, and
+      download; replaying the generated calls rebuilds the same building. Plus one-click violation
+      injection, deterministic **Auto-Repair**, and standard glTF 2.0 / JSON export.
+    - **Blueprint SVG export**: download the floor on the plan as a self-contained SVG drawing
+      sheet (rooms, doors, windows, names and sizes, north arrow, scale bar, title block) in the
+      language on screen. A concept plan for illustration, not a construction drawing.
+- **Sunlight study** (Watch Demo and Free Build): an opt-in slider moves the sun from 07:00 to
+  18:00 along a simplified east–south–west arc, changing light colour, strength and shadows. It
+  is a presentation aid, not a solar simulation for a real location; off by default.
 - Rooms with errors are highlighted in red; selecting an issue isolates its floor and frames the
   room; a clean layout shows a green pass state.
 - Floor filter and exploded view; tap or hover a room for its name, type, floor, size and area.
@@ -125,7 +147,7 @@ with a half landing when the room is at least 2.2 m across, otherwise a single f
 - **Static Replay** mode is the same front-end built as a plain static site (relative paths, no
   server), with play, step and timeline controls. It is always labelled `Static Replay Demo`.
 
-**Export**: standard glTF 2.0 (one box per room, stair rooms as step blocks, Y-up, metres) and the building as JSON.
+**Export**: standard glTF 2.0 (one box per room, stair rooms as step blocks, Y-up, metres), the building as JSON, and a per-floor blueprint as SVG.
 
 ## Screenshots
 

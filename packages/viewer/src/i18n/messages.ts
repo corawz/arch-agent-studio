@@ -245,6 +245,11 @@ export interface Messages {
   sandboxExportTitle: string;
   exportGltfBtn: string;
   exportJsonBtn: string;
+  /** Blueprint export (Phase 2.9): the buttons and the words printed on the SVG sheet. */
+  exportSvgBtn: string;
+  exportSvgTitle: string;
+  planExportSvg: string;
+  blueprint: { sheetTitle: string; floor: string; plot: string; rooms: string; area: string; scale: string; note: string };
   sandboxAddRoomTitle: string;
   sandboxEditRoomTitle: string;
   sandboxRoomName: string;
@@ -312,6 +317,22 @@ export interface Messages {
   planSnapStandard: string;
   planSnapWhole: string;
   planSnapHelp: string;
+  // Phase 2.8: starter templates, door/window width and delete.
+  planTemplateLabel: string;
+  planTemplateAria: string;
+  templateNames: Readonly<Record<"cafe" | "blank" | "studio" | "two_bedroom", string>>;
+  templateCustom: string;
+  sandboxTemplateLabel: string;
+  planOpeningContextAria: string;
+  planOpeningDoor: string;
+  planOpeningWindow: string;
+  planOpeningNarrow: string;
+  planOpeningWiden: string;
+  planDeleteDoor: string;
+  planDeleteWindow: string;
+  planDeleteDoorAria: string;
+  planDeleteWindowAria: string;
+  planOpeningDone: string;
   planZoomOutLabel: string;
   planZoomInLabel: string;
   codeIntro: string;
@@ -322,6 +343,17 @@ export interface Messages {
   sheetHandleOpen: string;
   xrayLabel: string;
   xrayTitle: string;
+  /** Sunlight study (Phase 2.9). */
+  sunLabel: string;
+  sunToggleTitle: string;
+  sunPanelAria: string;
+  sunPanelTitle: string;
+  sunSliderAria: string;
+  sunDefault: string;
+  sunReset: string;
+  sunResetTitle: string;
+  sunEast: string;
+  sunWest: string;
   guideProgress: (step: number, total: number) => string;
   guideStep1: string;
   guideStep2: string;
@@ -526,7 +558,7 @@ const EN: Messages = {
   tabStudio: "Build",
   sandboxTitle: "Free Build Sandbox",
   sandboxImportReplay: "Import Replay",
-  sandboxResetPreset: "Reset Preset",
+  sandboxResetPreset: "Reset template",
   sandboxViolationsTitle: "Trigger Geometry Violation",
   violationOverlap: "Room Overlap",
   violationOutOfBounds: "Out of Bounds",
@@ -542,6 +574,10 @@ const EN: Messages = {
   sandboxExportTitle: "Export Model",
   exportGltfBtn: "Export glTF 2.0",
   exportJsonBtn: "Export JSON",
+  exportSvgBtn: "Export blueprint SVG",
+  exportSvgTitle: "Download this floor as a printable SVG floor plan",
+  planExportSvg: "⬇ Blueprint SVG",
+  blueprint: { sheetTitle: "Floor plan", floor: "Floor", plot: "Plot", rooms: "Rooms", area: "Floor area", scale: "Scale", note: "Concept plan for illustration only. Not a construction drawing." },
   sandboxAddRoomTitle: "Add Room",
   sandboxEditRoomTitle: "Edit Selected Room",
   sandboxRoomName: "Name",
@@ -605,6 +641,21 @@ const EN: Messages = {
   planSnapStandard: "0.5 m (standard)",
   planSnapWhole: "1 m (whole m)",
   planSnapHelp: "Snaps edges like a magnet so walls line up cleanly",
+  planTemplateLabel: "Template",
+  planTemplateAria: "Start from a template (Undo brings your building back)",
+  templateNames: { cafe: "Corner café", blank: "Blank canvas", studio: "Cozy studio flat", two_bedroom: "Two-bedroom home" },
+  templateCustom: "Your own building",
+  sandboxTemplateLabel: "Start from",
+  planOpeningContextAria: "Selected door or window",
+  planOpeningDoor: "Door",
+  planOpeningWindow: "Window",
+  planOpeningNarrow: "Narrower by 0.2 m",
+  planOpeningWiden: "Wider by 0.2 m",
+  planDeleteDoor: "Del door",
+  planDeleteWindow: "Del win",
+  planDeleteDoorAria: "Delete this door (the room stays)",
+  planDeleteWindowAria: "Delete this window (the room stays)",
+  planOpeningDone: "Back to the room",
   planZoomOutLabel: "Zoom out −",
   planZoomInLabel: "Zoom in +",
   codeIntro: "Every time you draw or drag, the modeling code is written here live. Copy it and hand it to an AI to keep building.",
@@ -614,6 +665,16 @@ const EN: Messages = {
   sheetHandleOpen: "Open panel (or swipe up)",
   xrayLabel: "X-Ray",
   xrayTitle: "See-through walls, roof off",
+  sunLabel: "Sun",
+  sunToggleTitle: "Sunlight study: move the sun through the day",
+  sunPanelAria: "Sunlight study",
+  sunPanelTitle: "Sunlight",
+  sunSliderAria: "Time of day",
+  sunDefault: "Default",
+  sunReset: "Reset",
+  sunResetTitle: "Back to the default lighting",
+  sunEast: "E",
+  sunWest: "W",
   guideProgress: (step, total) => `✦ Guide ${step}/${total}`,
   guideStep1: "Step 1: tap a room in the floor plan and drag it aside. “Floor” at the top switches storeys. Watch the 3D house follow.",
   guideStep2: "Step 2: tap “Draw room”, pick a room type, then drag a box. Or tap “Add door” / “Add window” and tap a wall.",
@@ -878,7 +939,7 @@ const ZH_CN: Messages = {
   tabStudio: "建造",
   sandboxTitle: "自由建造沙盒",
   sandboxImportReplay: "导入当前回放",
-  sandboxResetPreset: "重置预设",
+  sandboxResetPreset: "重置当前模板",
   sandboxViolationsTitle: "一键制造经典违规",
   violationOverlap: "房间重叠",
   violationOutOfBounds: "超出地块",
@@ -894,6 +955,10 @@ const ZH_CN: Messages = {
   sandboxExportTitle: "导出模型",
   exportGltfBtn: "导出 glTF 2.0",
   exportJsonBtn: "导出 JSON",
+  exportSvgBtn: "导出蓝图 SVG",
+  exportSvgTitle: "把当前楼层下载成可打印的 SVG 平面图",
+  planExportSvg: "⬇ 导出蓝图 SVG",
+  blueprint: { sheetTitle: "建筑平面图", floor: "楼层", plot: "地块", rooms: "房间数", area: "楼层面积", scale: "比例尺", note: "仅为概念平面示意，非施工图。" },
   sandboxAddRoomTitle: "添加房间",
   sandboxEditRoomTitle: "编辑选中房间",
   sandboxRoomName: "名称",
@@ -940,9 +1005,18 @@ const ZH_CN: Messages = {
   planEmpty: "还没有可编辑的楼层。",
   planShowingLatest: "已回到当前模型。编辑只作用于当前模型，不作用于较早的步骤。",
   modelNames: {
-    buildings: { "Corner Café Sandbox": "街角咖啡馆沙盒" },
-    floors: { "1F Café": "1层 咖啡厅", "2F Studio": "2层 工作室" },
+    buildings: { "Corner Café Sandbox": "街角咖啡馆沙盒" , "Blank Canvas": "白纸从零画", "Cozy Studio Flat": "温馨单身公寓", "Two-Bedroom Home": "两室一厅小宅" },
+    floors: { "1F Café": "1层 咖啡厅", "2F Studio": "2层 工作室" , "1F": "1层" },
     rooms: {
+      "Entry": "玄关",
+      "Living & Bedroom": "起居卧室",
+      "Kitchen": "厨房",
+      "Dining Nook": "餐区",
+      "Bathroom": "卫生间",
+      "Living & Dining": "客餐厅",
+      "Hallway": "过道",
+      "Master Bedroom": "主卧",
+      "Second Bedroom": "次卧",
       "Corner Lobby": "大堂",
       "Café Hall": "咖啡厅",
       "Stair Corridor": "楼梯间",
@@ -976,6 +1050,21 @@ const ZH_CN: Messages = {
   planSnapStandard: "0.5 m（标准）",
   planSnapWhole: "1 m（整米）",
   planSnapHelp: "像磁铁一样自动对齐尺寸，防手抖画歪",
+  planTemplateLabel: "模板",
+  planTemplateAria: "换一个起步模板（点撤销能回到原来的楼）",
+  templateNames: { cafe: "街角咖啡馆", blank: "白纸从零画", studio: "温馨单身公寓", two_bedroom: "两室一厅小宅" },
+  templateCustom: "自己的楼",
+  sandboxTemplateLabel: "起步模板",
+  planOpeningContextAria: "选中的门或窗",
+  planOpeningDoor: "门",
+  planOpeningWindow: "窗",
+  planOpeningNarrow: "缩窄 0.2 m",
+  planOpeningWiden: "加宽 0.2 m",
+  planDeleteDoor: "删门",
+  planDeleteWindow: "删窗",
+  planDeleteDoorAria: "删掉这扇门（房间保留）",
+  planDeleteWindowAria: "删掉这扇窗（房间保留）",
+  planOpeningDone: "回到房间",
   planZoomOutLabel: "缩小 −",
   planZoomInLabel: "放大 +",
   codeIntro: "你每画或拖一下，这里都会实时写出建模代码，复制就能发给 AI 接着盖楼。",
@@ -985,6 +1074,16 @@ const ZH_CN: Messages = {
   sheetHandleOpen: "展开面板（也可以向上滑）",
   xrayLabel: "透视",
   xrayTitle: "墙变透明、掀开屋顶，看清里面的房间",
+  sunLabel: "日照",
+  sunToggleTitle: "日照模拟：拖动时间看一天里的光影",
+  sunPanelAria: "日照模拟",
+  sunPanelTitle: "日照时刻",
+  sunSliderAria: "一天中的时刻",
+  sunDefault: "默认",
+  sunReset: "恢复默认",
+  sunResetTitle: "回到默认光照",
+  sunEast: "东",
+  sunWest: "西",
   guideProgress: (step, total) => `✦ 新手 ${step}/${total}`,
   guideStep1: "第 1 步：点一下平面图里的房间拖到旁边，顶部「楼层」可切换几楼，看 3D 房子跟着变",
   guideStep2: "第 2 步：点「画房间」先选房间类型再拉框，或点「加门 / 加窗」往墙上戳一下",
@@ -1147,7 +1246,7 @@ const ZH_HK: Messages = {
   tabStudio: "建造",
   sandboxTitle: "自由建造沙盒",
   sandboxImportReplay: "匯入當前回放",
-  sandboxResetPreset: "重設預設",
+  sandboxResetPreset: "重設目前範本",
   sandboxViolationsTitle: "一鍵觸發經典違規",
   violationOverlap: "房間重疊",
   violationOutOfBounds: "超出地塊",
@@ -1163,6 +1262,10 @@ const ZH_HK: Messages = {
   sandboxExportTitle: "匯出模型",
   exportGltfBtn: "匯出 glTF 2.0",
   exportJsonBtn: "匯出 JSON",
+  exportSvgBtn: "匯出藍圖 SVG",
+  exportSvgTitle: "將目前樓層下載為可列印的 SVG 平面圖",
+  planExportSvg: "⬇ 匯出藍圖 SVG",
+  blueprint: { sheetTitle: "建築平面圖", floor: "樓層", plot: "地段", rooms: "房間數", area: "樓層面積", scale: "比例尺", note: "只屬概念平面示意，並非施工圖。" },
   sandboxAddRoomTitle: "新增房間",
   sandboxEditRoomTitle: "編輯已選房間",
   sandboxRoomName: "名稱",
@@ -1209,9 +1312,18 @@ const ZH_HK: Messages = {
   planEmpty: "尚未有可編輯的樓層。",
   planShowingLatest: "已返回目前的模型。編輯只會作用於目前的模型，而非較早的步驟。",
   modelNames: {
-    buildings: { "Corner Café Sandbox": "街角咖啡店沙盒" },
-    floors: { "1F Café": "1樓 咖啡廳", "2F Studio": "2樓 工作室" },
+    buildings: { "Corner Café Sandbox": "街角咖啡店沙盒" , "Blank Canvas": "白紙由零畫", "Cozy Studio Flat": "溫馨開放式單位", "Two-Bedroom Home": "兩房一廳小宅" },
+    floors: { "1F Café": "1樓 咖啡廳", "2F Studio": "2樓 工作室" , "1F": "1樓" },
     rooms: {
+      "Entry": "玄關",
+      "Living & Bedroom": "起居睡房",
+      "Kitchen": "廚房",
+      "Dining Nook": "飯廳",
+      "Bathroom": "浴室",
+      "Living & Dining": "客飯廳",
+      "Hallway": "走廊",
+      "Master Bedroom": "主人房",
+      "Second Bedroom": "第二睡房",
       "Corner Lobby": "大堂",
       "Café Hall": "咖啡廳",
       "Stair Corridor": "樓梯間",
@@ -1245,6 +1357,21 @@ const ZH_HK: Messages = {
   planSnapStandard: "0.5 m（標準）",
   planSnapWhole: "1 m（整米）",
   planSnapHelp: "像磁鐵一樣自動對齊尺寸，防手震畫歪",
+  planTemplateLabel: "範本",
+  planTemplateAria: "換一個起步範本（按復原可返回原來的樓）",
+  templateNames: { cafe: "街角咖啡店", blank: "白紙由零畫", studio: "溫馨開放式單位", two_bedroom: "兩房一廳小宅" },
+  templateCustom: "自己的樓",
+  sandboxTemplateLabel: "起步範本",
+  planOpeningContextAria: "已選取的門或窗",
+  planOpeningDoor: "門",
+  planOpeningWindow: "窗",
+  planOpeningNarrow: "收窄 0.2 m",
+  planOpeningWiden: "加闊 0.2 m",
+  planDeleteDoor: "刪門",
+  planDeleteWindow: "刪窗",
+  planDeleteDoorAria: "刪除這道門（房間保留）",
+  planDeleteWindowAria: "刪除這扇窗（房間保留）",
+  planOpeningDone: "返回房間",
   planZoomOutLabel: "縮細 −",
   planZoomInLabel: "放大 +",
   codeIntro: "你每畫一下或拖一下，這裏都會即時寫出建模代碼，複製就可以交給 AI 繼續建造。",
@@ -1254,6 +1381,16 @@ const ZH_HK: Messages = {
   sheetHandleOpen: "展開面板（也可以向上掃）",
   xrayLabel: "透視",
   xrayTitle: "牆身變透明、揭開屋頂，看清裏面的房間",
+  sunLabel: "日照",
+  sunToggleTitle: "日照模擬：拖動時間看一天裏的光影",
+  sunPanelAria: "日照模擬",
+  sunPanelTitle: "日照時刻",
+  sunSliderAria: "一天中的時刻",
+  sunDefault: "預設",
+  sunReset: "還原預設",
+  sunResetTitle: "回到預設光照",
+  sunEast: "東",
+  sunWest: "西",
   guideProgress: (step, total) => `✦ 新手 ${step}/${total}`,
   guideStep1: "第 1 步：點一下平面圖裏的房間拖到旁邊，頂部「樓層」可以轉去其他樓層，看 3D 房子跟着變",
   guideStep2: "第 2 步：點「畫房間」先選房間類型再拉框，或點「加門 / 加窗」再點一下牆邊",
@@ -1416,7 +1553,7 @@ const CA: Messages = {
   tabStudio: "Construeix",
   sandboxTitle: "Entorn de proves lliure",
   sandboxImportReplay: "Importa reproducció",
-  sandboxResetPreset: "Restableix exemple",
+  sandboxResetPreset: "Restableix plantilla",
   sandboxViolationsTitle: "Provoca una infracció geomètrica",
   violationOverlap: "Solapament",
   violationOutOfBounds: "Fora de límits",
@@ -1432,6 +1569,10 @@ const CA: Messages = {
   sandboxExportTitle: "Exporta el model",
   exportGltfBtn: "Exporta glTF 2.0",
   exportJsonBtn: "Exporta JSON",
+  exportSvgBtn: "Exporta el plànol SVG",
+  exportSvgTitle: "Baixa aquesta planta com a plànol SVG imprimible",
+  planExportSvg: "⬇ Plànol SVG",
+  blueprint: { sheetTitle: "Plànol de planta", floor: "Planta", plot: "Parcel·la", rooms: "Estances", area: "Superfície", scale: "Escala", note: "Plànol conceptual només il·lustratiu. No és un plànol d'obra." },
   sandboxAddRoomTitle: "Afegeix una estança",
   sandboxEditRoomTitle: "Edita l'estança seleccionada",
   sandboxRoomName: "Nom",
@@ -1478,9 +1619,18 @@ const CA: Messages = {
   planEmpty: "Encara no hi ha cap planta per editar.",
   planShowingLatest: "Has tornat al model actual. Les edicions s'hi apliquen, no a un pas anterior.",
   modelNames: {
-    buildings: { "Corner Café Sandbox": "Cafè de la cantonada (entorn de proves)" },
-    floors: { "1F Café": "PB Cafè", "2F Studio": "P1 Estudi" },
+    buildings: { "Corner Café Sandbox": "Cafè de la cantonada (entorn de proves)" , "Blank Canvas": "Full en blanc", "Cozy Studio Flat": "Estudi acollidor", "Two-Bedroom Home": "Pis de dues habitacions" },
+    floors: { "1F Café": "PB Cafè", "2F Studio": "P1 Estudi" , "1F": "PB" },
     rooms: {
+      "Entry": "Entrada",
+      "Living & Bedroom": "Sala i dormitori",
+      "Kitchen": "Cuina",
+      "Dining Nook": "Racó de menjador",
+      "Bathroom": "Bany",
+      "Living & Dining": "Sala i menjador",
+      "Hallway": "Passadís",
+      "Master Bedroom": "Dormitori principal",
+      "Second Bedroom": "Segon dormitori",
       "Corner Lobby": "Vestíbul",
       "Café Hall": "Sala del cafè",
       "Stair Corridor": "Escala",
@@ -1514,6 +1664,21 @@ const CA: Messages = {
   planSnapStandard: "0.5 m (estàndard)",
   planSnapWhole: "1 m (sencer)",
   planSnapHelp: "Alinea les mides com un imant perquè les parets encaixin",
+  planTemplateLabel: "Plantilla",
+  planTemplateAria: "Comença des d'una plantilla (Desfés recupera el teu edifici)",
+  templateNames: { cafe: "Cafè de la cantonada", blank: "Full en blanc", studio: "Estudi acollidor", two_bedroom: "Pis de dues habitacions" },
+  templateCustom: "Edifici propi",
+  sandboxTemplateLabel: "Plantilla",
+  planOpeningContextAria: "Porta o finestra seleccionada",
+  planOpeningDoor: "Porta",
+  planOpeningWindow: "Finestra",
+  planOpeningNarrow: "0.2 m més estreta",
+  planOpeningWiden: "0.2 m més ampla",
+  planDeleteDoor: "Treu porta",
+  planDeleteWindow: "Treu finestra",
+  planDeleteDoorAria: "Elimina aquesta porta (l'habitació es manté)",
+  planDeleteWindowAria: "Elimina aquesta finestra (l'habitació es manté)",
+  planOpeningDone: "Torna a l'habitació",
   planZoomOutLabel: "Redueix −",
   planZoomInLabel: "Amplia +",
   codeIntro: "Cada cop que dibuixes o arrossegues, aquí s’escriu el codi de modelatge en directe. Copia’l i passa’l a una IA perquè continuï construint.",
@@ -1523,6 +1688,16 @@ const CA: Messages = {
   sheetHandleOpen: "Desplega el panell (o llisca amunt)",
   xrayLabel: "Raigs X",
   xrayTitle: "Parets transparents i sense teulada",
+  sunLabel: "Sol",
+  sunToggleTitle: "Estudi d'assolellament: mou el sol al llarg del dia",
+  sunPanelAria: "Estudi d'assolellament",
+  sunPanelTitle: "Llum solar",
+  sunSliderAria: "Hora del dia",
+  sunDefault: "Per defecte",
+  sunReset: "Restableix",
+  sunResetTitle: "Torna a la llum per defecte",
+  sunEast: "E",
+  sunWest: "O",
   guideProgress: (step, total) => `✦ Guia ${step}/${total}`,
   guideStep1: "Pas 1: toca una estança de la planta i arrossega-la a un costat. A dalt, «Planta» canvia de pis. Mira com la casa en 3D la segueix.",
   guideStep2: "Pas 2: toca «Dibuixa estança», tria el tipus i arrossega un rectangle. O toca «+ Porta» / «+ Finestra» i després una paret.",

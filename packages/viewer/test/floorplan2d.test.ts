@@ -6,7 +6,7 @@ import {
   hitTestOpening, hitTestPlan, hitTestRoom, metresToPixels, moveRoomOpening, moveRoomRect, openingSegment,
   openingsOverlap, pixelToPlan, pixelsToMetres, placeOpeningAt, planToPixel, pointInRoom, projectPointToWall,
   rectFromDrag, resizeRoomRect, roomToPixelRect, rotateRoom90, round2, snapPoint, snapRect, snapValue,
-  updateRoomOpening, wallLength,
+  updateRoomOpening, wallLength, resizeRoomOpening, openingWidthLimits, OPENING_MIN_WIDTH,
 } from "../src/model/floorplan2d.js";
 
 const FOOTPRINT = { width: 20, depth: 10 };
@@ -702,5 +702,63 @@ describe("floorplan2d: review regressions", () => {
     const p = planToPixel(vp, { x: 1, y: 1 });
     expect(Number.isFinite(vp.scale)).toBe(true);
     expect(Number.isFinite(p.px) && Number.isFinite(p.py)).toBe(true);
+  });
+});
+
+describe("Phase 2.8: resizeRoomOpening", () => {
+  const room = {
+    width: 4, depth: 3,
+    openings: [
+      { id: "d", kind: "door" as const, wall: "south" as const, offset: 1, width: 0.9, height: 2.1 },
+      { id: "w", kind: "window" as const, wall: "east" as const, offset: 1.6, width: 1.2 },
+    ],
+  };
+  const get = (list: Opening[], id: string): Opening => list.find((o) => o.id === id)!;
+
+  it("widens and narrows, keeps everything else, and never mutates the room", () => {
+    const before = JSON.stringify(room);
+    const wider = resizeRoomOpening(room, "d", 1.1);
+    expect(get(wider, "d")).toMatchObject({ offset: 1, width: 1.1, height: 2.1 });
+    expect(get(wider, "w")).toEqual(room.openings[1]);
+    expect(get(resizeRoomOpening(room, "d", 0.7), "d")).toMatchObject({ offset: 1, width: 0.7 });
+    expect(JSON.stringify(room)).toBe(before);
+    expect(wider).not.toBe(room.openings);
+  });
+
+  it("stops at the 0.6 m minimum and at the wall less 0.1 m", () => {
+    expect(OPENING_MIN_WIDTH).toBe(0.6);
+    expect(get(resizeRoomOpening(room, "d", 0.1), "d").width).toBe(0.6);
+    expect(get(resizeRoomOpening(room, "d", -5), "d").width).toBe(0.6);
+    const max = get(resizeRoomOpening(room, "d", 99), "d");
+    expect(max.width).toBe(3.9);
+    expect(max.offset + max.width).toBeLessThanOrEqual(4);
+    expect(openingWidthLimits(4)).toEqual({ min: 0.6, max: 3.9 });
+  });
+
+  it("slides the opening back when the wider one would run past the end of the wall", () => {
+    // East wall is 3 m long; the window sits at 1.6..2.8. At 1.8 m wide it must start at 1.2 or earlier.
+    const o = get(resizeRoomOpening(room, "w", 1.8), "w");
+    expect(o.width).toBe(1.8);
+    expect(o.offset).toBe(1.2);
+    for (const width of [0.6, 1, 1.4, 2, 2.6, 2.9, 5]) {
+      const r = get(resizeRoomOpening(room, "w", width), "w");
+      expect(r.offset).toBeGreaterThanOrEqual(0);
+      expect(r.offset + r.width).toBeLessThanOrEqual(3 + 1e-9);
+    }
+  });
+
+  it("rounds to centimetres and leaves the list alone for an unknown id or a non-number", () => {
+    expect(get(resizeRoomOpening(room, "d", 1.23456), "d").width).toBe(1.23);
+    expect(resizeRoomOpening(room, "nope", 2)).toEqual(room.openings);
+    expect(resizeRoomOpening(room, "nope", 2)).not.toBe(room.openings);
+    expect(resizeRoomOpening(room, "d", Number.NaN)).toEqual(room.openings);
+    expect(resizeRoomOpening({ width: 4, depth: 3 }, "d", 2)).toEqual([]);
+  });
+
+  it("on a wall shorter than the minimum the opening just fits the wall", () => {
+    const tiny = { width: 0.5, depth: 3, openings: [{ id: "d", kind: "door" as const, wall: "south" as const, offset: 0.1, width: 0.3 }] };
+    const o = get(resizeRoomOpening(tiny, "d", 2), "d");
+    expect(o.width).toBe(0.4);
+    expect(o.offset + o.width).toBeLessThanOrEqual(0.5 + 1e-9);
   });
 });

@@ -79,8 +79,107 @@ export function generateUniqueRoomId(building: Building | null, floorLevel: numb
   return `${base}-${Date.now()}`;
 }
 
-/** Create a ready-to-edit 2-storey corner café sandbox session (100% valid geometry). */
+/** The starter layouts of the free-build sandbox (Phase 2.8). The café is the default. */
+export const SANDBOX_TEMPLATES = [
+  { id: "cafe", buildingName: "Corner Café Sandbox" },
+  { id: "blank", buildingName: "Blank Canvas" },
+  { id: "studio", buildingName: "Cozy Studio Flat" },
+  { id: "two_bedroom", buildingName: "Two-Bedroom Home" },
+] as const;
+export type SandboxTemplateId = (typeof SANDBOX_TEMPLATES)[number]["id"];
+export const DEFAULT_TEMPLATE_ID: SandboxTemplateId = "cafe";
+
+export function isSandboxTemplateId(value: string): value is SandboxTemplateId {
+  return SANDBOX_TEMPLATES.some((x) => x.id === value);
+}
+
+/**
+ * Which starter layout a building began as, told by its name (the model keeps the English template
+ * name). Null for an imported replay or anything else that is not a template.
+ */
+export function templateIdOf(building: { name: string } | null | undefined): SandboxTemplateId | null {
+  return SANDBOX_TEMPLATES.find((x) => x.buildingName === building?.name)?.id ?? null;
+}
+
+/** A fresh, ready-to-edit session holding one of the starter layouts. */
+export function createTemplateSession(id: SandboxTemplateId): ModelingSession {
+  switch (id) {
+    case "cafe": return createCafeSession();
+    case "blank": return createBlankSession();
+    case "studio": return createStudioSession();
+    case "two_bedroom": return createTwoBedroomSession();
+  }
+}
+
+/** The default starter layout (the corner café). Kept for callers that predate the template list. */
 export function createPresetSession(): ModelingSession {
+  return createTemplateSession(DEFAULT_TEMPLATE_ID);
+}
+
+const door = (id: string, wall: Wall, offset: number, width: number): Opening => ({ id, kind: "door", wall, offset, width, height: 2.1 });
+const win = (id: string, wall: Wall, offset: number, width: number): Opening => ({ id, kind: "window", wall, offset, width, height: 1.5 });
+
+/** An empty 14 x 10 m plot with one floor and no rooms: draw everything yourself. */
+function createBlankSession(): ModelingSession {
+  const session = new ModelingSession();
+  session.createBuilding({
+    name: "Blank Canvas", width: 14, depth: 10, floorsCount: 1, floorHeight: 3,
+    description: "An empty single-storey plot to draw on from scratch.",
+  });
+  session.upsertFloor({ level: 0, name: "1F" });
+  return session;
+}
+
+/** A 10 x 8 m single-storey studio flat: entry, living/sleeping room, dining nook, kitchen, bathroom. */
+function createStudioSession(): ModelingSession {
+  const session = new ModelingSession();
+  session.createBuilding({
+    name: "Cozy Studio Flat", width: 10, depth: 8, floorsCount: 1, floorHeight: 3,
+    description: "A small single-storey studio flat with a combined living and sleeping room.",
+  });
+  session.upsertFloor({ level: 0, name: "1F" });
+  session.addRoomsBatch(0, [
+    { id: "entry", name: "Entry", type: "lobby", x: 0, y: 0, width: 3, depth: 3,
+      openings: [door("s-door", "south", 1, 1), door("e-door", "east", 1, 0.9), win("w-win", "west", 1, 1)] },
+    { id: "living", name: "Living & Bedroom", type: "studio", x: 3, y: 0, width: 7, depth: 5,
+      openings: [win("s-win", "south", 1.5, 4), win("e-win", "east", 1, 3)] },
+    { id: "kitchen", name: "Kitchen", type: "utility", x: 0, y: 3, width: 3, depth: 5,
+      openings: [door("e-door", "east", 0.5, 0.9), win("w-win", "west", 1.5, 2)] },
+    { id: "dining", name: "Dining Nook", type: "other", x: 3, y: 5, width: 4, depth: 3,
+      openings: [door("s-door", "south", 1.5, 1.2), win("n-win", "north", 1, 2)] },
+    { id: "bath", name: "Bathroom", type: "restroom", x: 7, y: 5, width: 3, depth: 3,
+      openings: [door("s-door", "south", 1, 0.8), win("e-win", "east", 1.1, 0.8)] },
+  ]);
+  return session;
+}
+
+/** A 14 x 10 m single-storey home: a hallway down the middle, living room and kitchen in front, two bedrooms and a bathroom behind. */
+function createTwoBedroomSession(): ModelingSession {
+  const session = new ModelingSession();
+  session.createBuilding({
+    name: "Two-Bedroom Home", width: 14, depth: 10, floorsCount: 1, floorHeight: 3,
+    description: "A single-storey two-bedroom home around a central hallway.",
+  });
+  session.upsertFloor({ level: 0, name: "1F" });
+  session.addRoomsBatch(0, [
+    { id: "living", name: "Living & Dining", type: "other", x: 0, y: 0, width: 8, depth: 5,
+      openings: [win("s-win", "south", 2, 4), win("w-win", "west", 1.2, 2.6), door("n-door", "north", 3, 1.2)] },
+    { id: "kitchen", name: "Kitchen", type: "utility", x: 8, y: 0, width: 6, depth: 5,
+      openings: [win("s-win", "south", 1.5, 3), door("n-door", "north", 2, 0.9)] },
+    { id: "hall", name: "Hallway", type: "corridor", x: 0, y: 5, width: 14, depth: 1.5,
+      openings: [door("w-door", "west", 0.25, 1)] },
+    { id: "bed-1", name: "Master Bedroom", type: "studio", x: 0, y: 6.5, width: 6, depth: 3.5,
+      openings: [door("s-door", "south", 2.5, 0.9), win("n-win", "north", 1.8, 2.4), win("w-win", "west", 1, 1.5)] },
+    { id: "bed-2", name: "Second Bedroom", type: "studio", x: 6, y: 6.5, width: 5, depth: 3.5,
+      openings: [door("s-door", "south", 2, 0.9), win("n-win", "north", 1.5, 2)] },
+    { id: "bath", name: "Bathroom", type: "restroom", x: 11, y: 6.5, width: 3, depth: 3.5,
+      openings: [door("s-door", "south", 1, 0.8), win("e-win", "east", 1.3, 0.9)] },
+  ]);
+  return session;
+}
+
+/** A ready-to-edit 2-storey corner café (100% valid geometry). */
+function createCafeSession(): ModelingSession {
   const session = new ModelingSession();
   session.createBuilding({
     name: "Corner Café Sandbox",
