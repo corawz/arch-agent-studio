@@ -479,6 +479,7 @@ function AppInner({ mode, liveDeps, replayLoader, createView }: AppProps) {
     const res = handleAddRoom(input);
     // Same key the scene model gives a room whose id is unique on its floor.
     if (res.ok) setSelectedKey(`${input.floorLevel}/${input.id}`);
+    return res.ok;
   }, [handleAddRoom]);
 
   const handleSelectEditFloor = useCallback((level: number) => {

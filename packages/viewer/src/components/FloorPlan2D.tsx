@@ -7,7 +7,7 @@
  * the callbacks. The component never touches the session itself.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ROOM_TYPES, type Building, type Opening, type Room, type RoomPatch, type RoomType, type ValidationReport } from "@arch-agent-studio/core";
+import { ROOM_COLORS, ROOM_TYPES, type Building, type Opening, type Room, type RoomPatch, type RoomType, type ValidationReport } from "@arch-agent-studio/core";
 import { useI18n } from "../i18n/context.js";
 import { fitLabel, localizeFloorName, localizeRoomName } from "../i18n/localizeModel.js";
 import { buildSceneModel, type RoomBox } from "../model/sceneModel.js";
@@ -23,7 +23,7 @@ import {
 
 export type PlanTool = "select" | "draw" | "door" | "window";
 /** Grid step in metres; 0 turns all snapping off. */
-export type PlanSnap = 0.25 | 0.5 | 0;
+export type PlanSnap = 0.25 | 0.5 | 1 | 0;
 
 /** Canvas size used until the element has been measured (and in tests, where layout does not exist). */
 export const PLAN_FALLBACK_SIZE = { width: 640, height: 480 } as const;
@@ -47,8 +47,8 @@ export interface FloorPlan2DProps {
   canUndo: boolean;
   canRedo: boolean;
   onSelectRoom(roomId: string | null): void;
-  /** The input carries the id the new room will get, so the caller can select it. */
-  onAddRoom(input: SandboxRoomInput & { id: string }): void;
+  /** The input carries the id the new room will get, so the caller can select it. Returns false when the model refused the room. */
+  onAddRoom(input: SandboxRoomInput & { id: string }): boolean | void;
   onUpdateRoom(floorLevel: number, roomId: string, patch: RoomPatch): void;
   onDeleteRoom(floorLevel: number, roomId: string): void;
   onSelectFloor(level: number): void;
@@ -118,6 +118,9 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   const [tool, setTool] = useState<PlanTool>("select");
   const [drawType, setDrawType] = useState<RoomType>("office");
   const [snap, setSnap] = useState<PlanSnap>(0.25);
+  // Off by default: a finished room switches back to "Move" with the new room selected, so the next tap on it
+  // moves or resizes it and never draws a second room on top. In memory only.
+  const [continuousDraw, setContinuousDraw] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
   const moreToggleRef = useRef<HTMLButtonElement>(null);
@@ -391,7 +394,9 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
         const r = d.preview;
         if (!r || !building || r.width < MIN_DRAW_SIZE || r.depth < MIN_DRAW_SIZE) return;
         const id = generateUniqueRoomId(building, floorLevel, drawType);
-        p.onAddRoom({ floorLevel, id, name: t.planNewRoomName(drawType), type: drawType, x: r.x, y: r.y, width: r.width, depth: r.depth });
+        const added = p.onAddRoom({ floorLevel, id, name: t.planNewRoomName(drawType), type: drawType, x: r.x, y: r.y, width: r.width, depth: r.depth });
+        // The parent selects the new room, so its handles show at once. A refused room leaves the tool on "Draw".
+        if (added !== false && !continuousDraw) setTool("select");
         return;
       }
       case "opening": {
@@ -579,43 +584,58 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
   })();
 
   const hint = tool === "select" ? t.planHintSelect : tool === "draw" ? t.planHintDraw : tool === "door" ? t.planHintDoor : t.planHintWindow;
-  const tools: readonly { id: PlanTool; label: string }[] = [
-    { id: "select", label: t.planToolSelect }, { id: "draw", label: t.planToolDraw },
-    { id: "door", label: t.planToolDoor }, { id: "window", label: t.planToolWindow },
+  const tools: readonly { id: PlanTool; label: string; short: string }[] = [
+    { id: "select", label: t.planToolSelect, short: t.planToolSelect }, { id: "draw", label: t.planToolDraw, short: t.planToolDrawShort },
+    { id: "door", label: t.planToolDoor, short: t.planToolDoorShort }, { id: "window", label: t.planToolWindow, short: t.planToolWindowShort },
   ];
+  const typeColor = ROOM_COLORS[drawType] ?? ROOM_COLORS.other;
+  const typeSwatch = `rgb(${typeColor.map((c) => Math.round(c * 255)).join(", ")})`;
 
   return (
     <section className="plan2d" aria-label={t.planAria} data-testid="floorplan-2d" data-tool={tool} onKeyDown={onKeyDown}>
       <div className="plan-toolbar" role="toolbar" aria-label={t.planToolsAria}>
         <div className="plan-group">
           {tools.map((x) => (
-            <button type="button" key={x.id} aria-pressed={tool === x.id} onClick={() => { setTool(x.id); setNotice(null); }} data-testid={`plan-tool-${x.id}`}>
-              {x.label}
+            <button type="button" key={x.id} aria-pressed={tool === x.id} onClick={() => { setTool(x.id); setNotice(null); }} {...(x.short !== x.label ? { "aria-label": x.label, title: x.label } : {})} data-testid={`plan-tool-${x.id}`}>
+              {/* A phone gets the short word where the full label would not fit beside undo, redo and More. */}
+              {x.short === x.label ? x.label : <><span className="plan-wide">{x.label}</span><span className="plan-narrow">{x.short}</span></>}
             </button>
           ))}
-          {tool === "draw" && (
-            <select aria-label={t.planDrawTypeAria} value={drawType} onChange={(e) => setDrawType(e.target.value as RoomType)} data-testid="plan-draw-type">
-              {ROOM_TYPES.map((rt) => <option key={rt} value={rt}>{t.roomType(rt)}</option>)}
-            </select>
-          )}
         </div>
-        <div className="plan-group">
-          <button type="button" onClick={() => rotate("cw")} disabled={!selectedRoom} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="plan-rotate-cw">↻<span className="plan-wide">{t.planRotateShort}</span><span className="plan-narrow">90°</span></button>
-          <button type="button" className="plan-danger" onClick={deleteSelection} disabled={!selectedRoom} aria-label={t.planDeleteAria} title={t.planDeleteAria} data-testid="plan-delete">{t.planDelete}</button>
-        </div>
-        <div className="plan-group">
+        <div className="plan-group plan-group-end">
           <button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label={t.planUndo} title={t.planUndo} data-testid="plan-undo">↶<span>{t.planUndo}</span></button>
           <button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label={t.planRedo} title={t.planRedo} data-testid="plan-redo">↷<span>{t.planRedo}</span></button>
+          <button type="button" className="plan-more-toggle" ref={moreToggleRef} onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} {...(moreOpen ? { "aria-controls": moreId } : {})} aria-label={t.planMoreAria} title={t.planMoreAria} data-testid="plan-more-toggle">
+            <span className="plan-more-word">{t.planMore}</span> {moreOpen ? "▴" : "▾"}
+          </button>
         </div>
-        <div className="plan-group">
+      </div>
+
+      {/* Second row: the floor on the left, always; on the right whatever the current tool needs. */}
+      <div className="plan-subbar" data-testid="plan-subbar">
+        <label className="plan-field plan-floor-field">
+          <span>{t.planFloorLabel}</span>
           <select aria-label={t.planFloorAria} value={floor ? String(floor.level) : ""} onChange={(e) => p.onSelectFloor(Number(e.target.value))} disabled={!building || building.floors.length === 0} data-testid="plan-floor">
             {(building?.floors ?? []).map((f) => <option key={f.level} value={f.level}>{localizeFloorName(f, t)}</option>)}
           </select>
-        </div>
-        {/* A direct child of the bar, so on a phone it can stay pinned at the right edge while the bar scrolls. */}
-        <button type="button" className="plan-more-toggle" ref={moreToggleRef} onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} {...(moreOpen ? { "aria-controls": moreId } : {})} aria-label={t.planMoreAria} title={t.planMoreAria} data-testid="plan-more-toggle">
-          {t.planMore} {moreOpen ? "▴" : "▾"}
-        </button>
+        </label>
+        {tool === "draw" ? (
+          <div className="plan-context plan-draw-context" data-testid="plan-draw-context">
+            <label className="plan-field">
+              <span className="plan-type-swatch" aria-hidden="true" style={{ background: typeSwatch }} data-testid="plan-type-swatch" />
+              <span>{t.planDrawTypeLabel}</span>
+              <select aria-label={t.planDrawTypeAria} value={drawType} onChange={(e) => setDrawType(e.target.value as RoomType)} data-testid="plan-draw-type">
+                {ROOM_TYPES.map((rt) => <option key={rt} value={rt}>{t.roomType(rt)}</option>)}
+              </select>
+            </label>
+            <button type="button" className="plan-continuous" aria-pressed={continuousDraw} onClick={() => setContinuousDraw((c) => !c)} title={t.planDrawContinuousTitle} data-testid="plan-draw-continuous">{t.planDrawContinuous}</button>
+          </div>
+        ) : (
+          <div className="plan-context">
+            <button type="button" onClick={() => rotate("cw")} disabled={!selectedRoom} aria-label={t.planRotateCw} title={t.planRotateCw} data-testid="plan-rotate-cw">↻<span className="plan-wide">{t.planRotateShort}</span><span className="plan-narrow">90°</span></button>
+            <button type="button" className="plan-danger" onClick={deleteSelection} disabled={!selectedRoom} aria-label={t.planDeleteAria} title={t.planDeleteAria} data-testid="plan-delete">{t.planDelete}</button>
+          </div>
+        )}
       </div>
 
       {moreOpen && (
@@ -624,8 +644,9 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
           <label className="plan-more-field">
             <span>{t.planSnapLabel}</span>
             <select aria-label={t.planSnapAria} value={String(snap)} onChange={(e) => setSnap(Number(e.target.value) as PlanSnap)} data-testid="plan-snap">
-              <option value="0.25">0.25 m</option>
-              <option value="0.5">0.5 m</option>
+              <option value="0.25">{t.planSnapFine}</option>
+              <option value="0.5">{t.planSnapStandard}</option>
+              <option value="1">{t.planSnapWhole}</option>
               <option value="0">{t.planSnapOff}</option>
             </select>
           </label>
@@ -633,6 +654,7 @@ export function FloorPlan2D(p: FloorPlan2DProps) {
           <button type="button" onClick={() => zoomBy(1.25)} disabled={view.zoom >= MAX_ZOOM} aria-label={t.planZoomIn} title={t.planZoomIn} data-testid="plan-zoom-in">{t.planZoomInLabel}</button>
           <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} data-testid="plan-fit">{t.planFit}</button>
           <button type="button" onClick={p.onAddFloor} disabled={!building} data-testid="plan-add-floor">{t.planAddFloor}</button>
+          <p className="plan-snap-help" data-testid="plan-snap-help">{t.planSnapHelp}</p>
         </div>
       )}
 

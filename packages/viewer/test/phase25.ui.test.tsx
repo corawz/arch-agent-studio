@@ -397,8 +397,13 @@ describe("Phase 2.5: slimmer 2D toolbar and plain-language hints", () => {
   it("the main bar keeps the everyday tools; the rest sits in More, which closes on Escape and on a press outside", async () => {
     await openSandbox("zh-CN");
     const bar = document.querySelector(".plan-toolbar") as HTMLElement;
-    for (const id of ["plan-tool-select", "plan-tool-draw", "plan-tool-door", "plan-tool-window", "plan-rotate-cw", "plan-delete", "plan-undo", "plan-redo", "plan-floor", "plan-more-toggle"]) {
+    for (const id of ["plan-tool-select", "plan-tool-draw", "plan-tool-door", "plan-tool-window", "plan-undo", "plan-redo", "plan-more-toggle"]) {
       expect(bar.querySelector(`[data-testid="${id}"]`), id).toBeTruthy();
+    }
+    // Phase 2.7: rotate, delete and the floor moved to the always-visible row right under the bar.
+    const sub = screen.getByTestId("plan-subbar");
+    for (const id of ["plan-rotate-cw", "plan-delete", "plan-floor"]) {
+      expect(sub.querySelector(`[data-testid="${id}"]`), id).toBeTruthy();
     }
     expect(["select", "draw", "door", "window"].map((n) => screen.getByTestId(`plan-tool-${n}`).textContent)).toEqual(["移动", "画房间", "加门", "加窗"]);
     expect(screen.getByTestId("plan-rotate-cw").textContent).toContain("旋转 90°");
@@ -417,7 +422,7 @@ describe("Phase 2.5: slimmer 2D toolbar and plain-language hints", () => {
       expect(menu.querySelector(`[data-testid="${id}"]`), id).toBeTruthy();
     }
     expect(menu.textContent).toContain("逆时针 90°");
-    expect(menu.textContent).toContain("网格吸附");
+    expect(menu.textContent).toContain("自动对齐"); // Phase 2.7: "网格吸附" renamed in plain words
     expect(menu.textContent).toContain("新建楼层");
 
     // Using a tool inside keeps it open.

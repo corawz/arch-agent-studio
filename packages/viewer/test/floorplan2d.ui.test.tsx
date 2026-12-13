@@ -480,6 +480,7 @@ describe("WP2: review regressions", () => {
     expect(geometry(room3d(planRoomIds()[0]!))).toEqual({ x: 2, y: 2, width: 3, depth: 3 });
     openMore();
     fireEvent.change(screen.getByTestId("plan-snap"), { target: { value: "0" } });
+    tool("draw"); // Phase 2.7: a finished room switches back to "Move"
     drag([8, 2], [10.3, 3.1]);
     const free = room3d(planRoomIds().find((id) => room3d(id)!.x > 7)!)!;
     expect(free.width).not.toBe(Math.round(free.width * 2) / 2);

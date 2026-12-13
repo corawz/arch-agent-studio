@@ -512,13 +512,12 @@ ul, ol { list-style: none; }
 
 .plan2d { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
 .stage-views[data-view="split"] .stage-pane-2d { border-right: 1px solid var(--line); }
-/* One scrolling row on a phone, so the tools never push the page wider or eat the canvas height. */
-.plan-toolbar { flex: none; display: flex; flex-wrap: nowrap; gap: 4px 10px; padding: 5px 8px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+/* Phase 2.7: nothing scrolls sideways. Seven tools in the main row, the floor and the tool's own options in the row below. */
+.plan-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 8px; overflow: hidden; background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
 .plan-group { flex: none; display: flex; gap: 3px; align-items: center; }
-.plan-toolbar button, .plan-toolbar select { flex: none; min-height: 34px; min-width: 34px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
-.plan-toolbar select { max-width: 132px; padding-right: 4px; }
+.plan-toolbar button { flex: none; min-height: 34px; min-width: 34px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
 .plan-toolbar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.plan-toolbar button:disabled, .plan-toolbar select:disabled { opacity: 0.45; }
+.plan-toolbar button:disabled { opacity: 0.45; }
 .plan-toolbar button span { display: none; margin-left: 4px; }
 .plan-toolbar .plan-danger:not(:disabled) { color: var(--error); }
 .plan-canvas { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; }
@@ -573,7 +572,6 @@ ul, ol { list-style: none; }
   .stage-switch { justify-content: flex-start; }
   .stage-switch button { flex: 0 1 auto; padding: 3px 14px; }
   /* Wraps inside the pane, group by group and then button by button: a narrow split pane never spills over the 3D view. */
-  .plan-toolbar { flex-wrap: wrap; overflow: hidden; }
   .plan-group { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
   .plan-toolbar button span { display: inline; }
   .plan-hint, .app[data-workspace="sandbox"][data-sheet="open"] .plan-hint { display: block; white-space: normal; }
@@ -626,14 +624,56 @@ ul, ol { list-style: none; }
 
 .plan-toolbar button span.plan-wide { display: none; }
 .plan-toolbar button span.plan-narrow { display: inline; }
-.plan-toolbar .plan-more-toggle { margin-left: auto; }
+.plan-toolbar .plan-group-end { margin-left: auto; }
+.plan-toolbar button span.plan-wide, .plan-toolbar button span.plan-narrow, .plan-toolbar button span.plan-more-word { margin-left: 0; }
+.plan-toolbar button span.plan-more-word { display: inline; }
 @media (max-width: 767px) {
-  /* The bar scrolls inside itself on a phone; "More" stays pinned at its right edge so it is always in reach. */
-  .plan-toolbar .plan-more-toggle { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -8px 0 6px -6px rgba(43, 42, 39, 0.18), 10px 0 0 0 var(--surface); }
+  /* Phone: tighter buttons so the seven fit in one row; if a language still runs long the row wraps, it never scrolls. */
+  .plan-toolbar button { padding: 2px 6px; font-size: 0.74rem; }
+  .plan-toolbar .plan-group-end button { min-width: 30px; padding: 2px 5px; }
+}
+@media (max-width: 359px) {
+  .plan-toolbar { gap: 4px 4px; padding: 4px 6px; }
+  .plan-toolbar button { padding: 2px 4px; font-size: 0.7rem; }
+  .plan-group { gap: 2px; }
 }
 @media (min-width: 768px) {
   .plan-toolbar button span.plan-wide { display: inline; }
   .plan-toolbar button span.plan-narrow { display: none; }
+}
+
+/* The context row under the tools. */
+.plan-subbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-width: 0; padding: 3px 8px; overflow: hidden; background: var(--surface); border-bottom: 1px solid var(--line); }
+.plan-subbar button, .plan-subbar select { min-height: 32px; min-width: 32px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.plan-subbar button { flex: none; }
+.plan-subbar button:disabled, .plan-subbar select:disabled { opacity: 0.45; }
+.plan-subbar .plan-danger:not(:disabled) { color: var(--error); }
+.plan-subbar button span.plan-wide { display: none; margin-left: 4px; }
+.plan-subbar button span.plan-narrow { display: inline; margin-left: 3px; }
+.plan-field { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; font-size: 0.72rem; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.plan-field > span { flex: none; }
+/* The selects give way first, so labels and buttons are never cut. A wrapping row breaks on natural widths before
+   it shrinks anything, so each select counts as 56px wide and then grows into whatever room is left. */
+.plan-subbar .plan-field select { flex: 1 1 56px; width: 56px; min-width: 56px; max-width: 150px; padding-right: 2px; }
+.plan-context { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
+.plan-draw-context { flex: 1 1 auto; padding: 1px 3px 1px 6px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.plan-draw-context .plan-field { color: var(--ink); }
+.plan-draw-context select { min-height: 28px; }
+.plan-type-swatch { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(43, 42, 39, 0.55); box-sizing: border-box; }
+.plan-subbar .plan-draw-context .plan-continuous { min-height: 28px; border-radius: 999px; padding: 1px 8px; font-size: 0.7rem; }
+.plan-continuous::before { content: "○ "; }
+.plan-subbar .plan-draw-context .plan-continuous[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.plan-continuous[aria-pressed="true"]::before { content: "● "; }
+.plan-snap-help { flex: 1 0 100%; margin: 0; font-size: 0.7rem; line-height: 1.3; color: var(--ink-2); }
+@media (max-width: 359px) {
+  .plan-subbar { padding: 3px 6px; gap: 3px 4px; }
+  .plan-subbar button, .plan-subbar select { padding: 2px 5px; font-size: 0.72rem; }
+  .plan-field { font-size: 0.68rem; gap: 3px; }
+  .plan-draw-context { padding-left: 4px; }
+}
+@media (min-width: 768px) {
+  .plan-subbar button span.plan-wide { display: inline; }
+  .plan-subbar button span.plan-narrow { display: none; }
 }
 .plan-more {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 5px 8px;
