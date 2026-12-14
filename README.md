@@ -151,13 +151,19 @@ with a half landing when the room is at least 2.2 m across, otherwise a single f
 
 ## Screenshots
 
-Captured in Chrome from the bundled static replay recordings (`Sydney Corner Café & Bookshop` and
-`Urban Courtyard House`):
+Captured in Chromium from the live Phase 2.9 English viewer at [`arch.corazon.cat/?lang=en`](https://arch.corazon.cat/?lang=en) (`Watch Demo` replay of *Sydney Corner Café & Bookshop* and `Free Build` sandbox):
 
-| | |
+| Watch Demo — 3D sunlight study (`16:00`) | Watch Demo — Step 6 `ROOM_OVERLAP` (`15 m²`) & repair diff |
 |---|---|
-| ![Desktop: finished building](docs/screenshots/desktop-building.png) | ![Desktop: a rule violation highlighted in red](docs/screenshots/desktop-violation.png) |
-| ![Phone, portrait: 3D view with bottom sheet](docs/screenshots/mobile-portrait.png) | ![Static replay: urban courtyard house](docs/screenshots/static-replay.png) |
+| ![Desktop: finished building with 16:00 sunlight study](docs/screenshots/desktop-sunlight.png) | ![Desktop: Step 6 15 m² overlap highlighted in red with repair comparison](docs/screenshots/desktop-violation.png) |
+
+| Free Build — 2D floor plan & live code sync | Free Build — 3D X-Ray walls, templates & export controls |
+|---|---|
+| ![Desktop: Free Build 2D floor plan with synchronized live code](docs/screenshots/desktop-freebuild-code.png) | ![Desktop: Free Build 3D X-Ray walls and sandbox controls](docs/screenshots/desktop-freebuild-3d.png) |
+
+| Exported 2D architectural blueprint (SVG) | Mobile (`390 px`) — Free Build 2D two-row toolbar |
+|---|---|
+| ![Exported 2D architectural blueprint SVG with north arrow, scale bar and title block](docs/screenshots/desktop-blueprint-svg.png) | ![Mobile portrait: Free Build 2D floor plan with zero-horizontal-scroll toolbar](docs/screenshots/mobile-freebuild.png) |
 
 ## Quick start
 
